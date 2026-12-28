@@ -7,6 +7,10 @@ A budget app for your household that runs on your own PC. Plan a budget, record 
 - **Private:** your data is saved in files on your computer. There are no accounts, cloud services or tracking, and the server only accepts connections from the same PC.
 - **Simple to install:** it uses the SQLite engine built into Node.js, so there is no database to set up.
 
+![Dashboard with monthly totals and charts comparing budget with spending](docs/screenshots/dashboard.png)
+
+*All screenshots use made-up data.*
+
 ## Quick start
 
 You need [Node.js](https://nodejs.org) **22.13 or newer** (check with `node -v`) and an internet connection for the first install.
@@ -34,6 +38,24 @@ Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the ap
 | **Shopping List** | View the monthly, yearly or full list with estimated costs. Tick items as you shop, print the list, and send bought items to the Spending form. |
 | **History & Export** | Filter spending by date, period and category, edit or delete entries, and export the filtered range to Excel. |
 | **Items & Categories** | Add, rename or remove categories and items, set default quantities, units and prices, and add units. |
+
+### Screenshots
+
+**Budgets:** plan what you expect to buy each month or year.
+
+![Budgets tab listing planned items with monthly and yearly totals](docs/screenshots/budgets.png)
+
+**Shopping List:** tick items as you buy them.
+
+![Shopping list grouped by category with five items ticked](docs/screenshots/shopping-list.png)
+
+**Spending:** record what you bought, here filled in from the shopping list.
+
+![Spending form with five purchases and a total](docs/screenshots/spending.png)
+
+**Savings:** follow your progress towards each goal.
+
+![Savings tab with three goals and their progress bars](docs/screenshots/savings.png)
 
 ### First steps
 
@@ -99,6 +121,7 @@ server/
   seed.js      starter categories and items
   export.js    Excel workbook
 client/src/    React interface, with one file per tab
+docs/screenshots/ images used in this README
 checks/
   verify.mjs   automated checks of calculations and validation
 ```
