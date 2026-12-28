@@ -1,74 +1,120 @@
-# Household Budget v1.0 (local)
+# Household Budget
 
-React + Node + SQLite app that runs on your own PC. Nothing goes to the internet.
+A budget app for your household that runs on your own PC. Plan a budget, record spending, income and savings, see how you are doing on a dashboard, and export everything to Excel.
 
-## Run it
+**Version 1.0** · React 18, Node.js, Express and SQLite
 
-Requires Node 22.13 or newer (`node -v`). It uses the SQLite engine built into Node, so nothing needs compiling.
+- **Private:** your data is saved in files on your computer. There are no accounts, cloud services or tracking, and the server only accepts connections from the same PC.
+- **Simple to install:** it uses the SQLite engine built into Node.js, so there is no database to set up.
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) **22.13 or newer** (check with `node -v`) and an internet connection for the first install.
 
 ```bash
 git clone https://github.com/agaarafat/budget-app.git
 cd budget-app
-npm install          # first time only
-npm start            # builds the UI and starts the app
+npm install
+npm start
 ```
 
-Open **http://localhost:3001**.
+Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the app.
 
-Windows: you can also double-click `start.bat`.
+**Windows:** after downloading the project, you can double-click `start.bat` instead. It installs what is needed, starts the app and opens your browser. If the page does not load at first, wait for the build to finish and refresh.
 
-For development with hot reload: `npm run dev`, then open http://localhost:5173.
+## Features
 
-## What it does
-
-| Tab | Purpose |
+| Tab | What you can do |
 |---|---|
-| **Dashboard** | Switch between **Monthly** and **Yearly**. Tiles for Income, Spent (with the part outside your budget), Saved, Left over and the **budget gap**. **Budget vs expenses** shows your monthly budget next to what you actually spent each month, the gap for the month, the gap for the full year, and your pace so far this year. Also: income/spending/savings by month, left over each month, budget vs spent per category and per item, spending outside the budget, savings goals, top items, income by source. Every chart has **Show table**. |
-| **Spending** | Pick date and period, then add rows: Category → Item → Qty → Unit → Price/unit. Totals calculate as you type. **Other…** in the Item list lets you type a new item, which is saved for next time; **+ New category…** does the same for categories. **Load monthly / yearly list** pre-fills the whole list. The last price you pay for an item becomes its default. |
-| **Income** | Record salary, Uber, rent received, benefits, etc. New sources are remembered. Filter by date, edit, delete. |
-| **Savings** | Create goals (e.g. Kurban, Zakat, vacation) with a target and optional date. Add or withdraw money; the app shows progress and how much to save per month to reach the target on time. |
-| **Budgets** | Your customised budget. Pick items from your list (**Add from item list…** for many at once, or **+ Add item**, with **Other…** for a new item) and set the planned quantity, price and whether it is per month or per year. Monthly and yearly totals update as you type; changes save automatically. Items you buy that are not in the budget are counted as **outside the budget**, and the Spending form marks them. |
-| **Shopping List** | The monthly, yearly or full item list grouped by category, with estimated cost. Tick items while shopping (ticks are remembered), **Print** a clean paper copy, then **Record bought items** to send them to the Spending form pre-filled. |
-| **History & Export** | Filter spending by date, period, category; edit or delete rows. **Export to Excel** downloads the filtered range. |
-| **Items & Categories** | Add, rename or remove categories and items; set default qty/unit/price and monthly/yearly frequency; add units. |
+| **Dashboard** | Switch between monthly and yearly views of income, spending, savings, money left over and the budget gap. Compare budget and spending by month, category and item. Every chart can be shown as a table. |
+| **Spending** | Record purchases by category, item, quantity, unit and price. Load the whole monthly or yearly list at once, or add new items and categories as you type. Items not in your budget are marked. |
+| **Income** | Record income from any source. New sources are remembered. Filter by date, edit and delete. |
+| **Savings** | Create goals with a target and an optional date, then add or withdraw money. With a date, the app shows how much to save each month. |
+| **Budgets** | Choose the items you plan to buy, with a quantity and price per month or per year. Totals update as you type, and changes save automatically. |
+| **Shopping List** | View the monthly, yearly or full list with estimated costs. Tick items as you shop, print the list, and send bought items to the Spending form. |
+| **History & Export** | Filter spending by date, period and category, edit or delete entries, and export the filtered range to Excel. |
+| **Items & Categories** | Add, rename or remove categories and items, set default quantities, units and prices, and add units. |
+
+### First steps
+
+1. In **Budgets**, pick the items you want to plan for and enter their prices.
+2. Record your income in **Income** and your purchases in **Spending**.
+3. Check the **Dashboard** to compare your plan with what you spent.
+
+A new install comes with common household items and suggested quantities, but no prices.
+
+## How the numbers work
+
+- **Left over** = income − spent − saved.
+- **Budget gap** = budget − all spending, including items outside your budget.
+- **Monthly and yearly items:** a monthly item counts 12 times in the yearly budget. A yearly item counts as 1/12 in the monthly budget, so paying a yearly bill can make that month look over budget. The full-year gap evens it out.
+- **Outside the budget:** spending on any item that is not in your budget plan. An item you remove from the item list also counts as outside the budget.
+- **Last price paid:** this becomes the item's default price when you buy it in its usual unit. The forms and shopping list use it right away.
+- **Using savings:** when you pay for something you saved for, record the spending *and* a withdrawal from the goal. Otherwise the money is counted twice.
+- **Renaming and removing:** past entries keep the names they were saved with. After a category is renamed, filters and category totals still include its older entries. Removing an item or category hides it and does not delete past entries.
+- **Rounding:** amounts are rounded to the cent. Amounts are shown in Canadian dollars.
 
 ## Excel export
 
-Sheets: **Summary** (income, spent, saved, left over, savings rate), **Entries**, **By Category**, **By Month**, **Item List**, **Income**, **Savings** (contributions + goal status), **Budget Plan** (your chosen items with monthly and yearly amounts) and **Budget vs Actual** (budget for the period vs spent per category, spending outside the budget, and the gap; negative gaps in red). The Summary sheet shows the monthly and yearly budget gap. Entries have an **In budget** column, and a **Current category** column that follows category renames (the summary sheets group by it). Totals are live Excel formulas.
+The workbook has nine sheets, with live formulas for the main totals:
 
-## Where data is stored
+| Sheet | Contents |
+|---|---|
+| **Summary** | Income, spending, savings, money left over and budget gap |
+| **Entries** | Each purchase, whether it is in the budget, and its current category |
+| **By Category** / **By Month** | Spending totals |
+| **Item List** | Items with their default quantities, units and prices |
+| **Income** / **Savings** | Income, savings activity and goals |
+| **Budget Plan** | Planned items with monthly and yearly amounts |
+| **Budget vs Actual** | Budget compared with spending for each category |
 
+## Your data and backups
+
+| File | Contents |
+|---|---|
+| `data/config.db` | Categories, items, units, budget plan, savings goals and income sources |
+| `data/budget.db` | Spending, income and savings activity |
+
+The `data` folder is created the first time you start the app. Git ignores it, so **it is not backed up to GitHub**.
+
+To back up, **stop the app and copy the whole `data` folder**, including any `-wal` and `-shm` files, which can hold recent changes. To restore, stop the app and replace the folder with your copy.
+
+The app has no login, so do not put it on the internet as it is.
+
+## Development
+
+```bash
+npm run dev      # development mode with live reload, at http://localhost:5173
+npm run build    # build the interface into client/dist
+npm run serve    # start the server without rebuilding
 ```
-data/config.db   categories, items, units, your budget plan, savings goals, income sources   (configuration)
-data/budget.db   spending entries, income, savings contributions                     (what you enter)
-```
 
-Back up by copying the `data` folder. Deleting `config.db` resets the item list to the starter list on next start. Removing a category or item only hides it from the form; past entries keep their names.
-
-## Project layout
+The server uses port 3001. Set the `PORT` environment variable to change it for `npm start` or `npm run serve`; development mode expects 3001.
 
 ```
 server/
-  index.js    Express API + serves the built UI
-  db.js       opens both SQLite files, creates tables, seeds defaults
-  seed.js     the starting categories/items
-  finance.js  budgets, income, savings goals, dashboard API
-  export.js   Excel workbook builder (exceljs)
-checks/verify.mjs  automated math and validation checks (run against a fresh data folder)
-client/
-  src/App.jsx, Dashboard.jsx (recharts), EntryForm.jsx, Income.jsx, Savings.jsx,
-      Budgets.jsx, Shopping.jsx, History.jsx, Settings.jsx, api.js, styles.css
+  index.js     API for items and spending; also serves the interface
+  finance.js   budgets, income, savings goals and dashboard calculations
+  db.js        creates and opens the databases
+  seed.js      starter categories and items
+  export.js    Excel workbook
+client/src/    React interface, with one file per tab
+checks/
+  verify.mjs   automated checks of calculations and validation
 ```
 
-## Starting item list
+### Running the checks
 
-A new install starts with common household categories and items, with suggested quantities but no prices. The first price you pay for an item in its usual unit becomes its default. You can also set prices, and add, rename or remove items, in **Items & Categories**.
+> **Warning:** the checks add test entries. Run them only in a separate copy of the project with no `data` folder, never on your real data.
 
-## Things to know
+Start the app in the separate copy, then run this in a second terminal:
 
-- **Saving for something, then paying for it.** If you put money into a savings goal (e.g. Vacation) and later pay for the trip, record the spending *and* a **Withdraw** from the goal. Otherwise the money counts twice: once as saved and once as spent.
-- **Yearly bills in the monthly view.** The monthly budget spreads yearly items over 12 months. A yearly bill paid in one month makes that month look over budget; the full-year gap evens it out.
-- **Last price paid** becomes an item's default only when you buy it in its usual unit. A monthly electricity bill doesn't replace the yearly electricity amount.
-- **Spending rows need a quantity and a price above 0**, so loading the monthly list and saving it before entering prices is refused, with the item named.
-- **Savings withdrawals** can't take a goal below $0.
-- **Rounding:** every row is rounded to the cent. Monthly budget amounts are split to the cent so items and categories always add up to the total. Excel uses the same rounding.
+```bash
+node checks/verify.mjs http://localhost:3001
+```
+
+## Troubleshooting
+
+- **Port 3001 is already in use:** another copy of the app is probably running. Close its window, or press Ctrl+C in it, then start again.
+- **The app does not start:** check that `node -v` shows 22.13 or newer, then run `npm install` again.
+- **An update does not appear:** stop the app, start it again and refresh the page.
