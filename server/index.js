@@ -1,0 +1,277 @@
+import express from 'express';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { configDb, budgetDb } from './db.js';
+import { buildWorkbook } from './export.js';
+import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+app.use(express.json({ limit: '2mb' }));
+
+const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
+const clean = (s) => String(s ?? '').trim();
+const wrap = (fn) => (req, res) => {
+  try { fn(req, res); } catch (e) {
+    const status = /UNIQUE/.test(e.message) ? 409 : e.status || 500;
+    res.status(status).json({ error: /UNIQUE/.test(e.message) ? 'That name already exists.' : e.message });
+  }
+};
+const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+
+// ---------------- Config: categories / items / units ----------------
+app.get('/api/config', wrap((req, res) => {
+  res.json({
+    categories: configDb.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order, name').all(),
+    items: configDb.prepare('SELECT * FROM items WHERE active = 1 ORDER BY name').all(),
+    units: configDb.prepare('SELECT name FROM units ORDER BY name').all().map((u) => u.name),
+    budget_item_ids: [...budgetItemIds()],
+  });
+}));
+
+app.post('/api/categories', wrap((req, res) => {
+  const name = clean(req.body.name);
+  if (!name) throw bad('Category name is required.');
+  const existing = configDb.prepare('SELECT * FROM categories WHERE name = ?').get(name);
+  if (existing) {
+    configDb.prepare('UPDATE categories SET active = 1 WHERE id = ?').run(existing.id);
+    return res.json({ ...existing, active: 1 });
+  }
+  const max = configDb.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM categories').get().m;
+  const { lastInsertRowid } = configDb.prepare('INSERT INTO categories (name, sort_order) VALUES (?, ?)').run(name, max + 10);
+  res.status(201).json(configDb.prepare('SELECT * FROM categories WHERE id = ?').get(lastInsertRowid));
+}));
+
+app.put('/api/categories/:id', wrap((req, res) => {
+  const name = clean(req.body.name);
+  if (!name) throw bad('Category name is required.');
+  configDb.prepare('UPDATE categories SET name = ? WHERE id = ?').run(name, req.params.id);
+  res.json(configDb.prepare('SELECT * FROM categories WHERE id = ?').get(req.params.id));
+}));
+
+app.delete('/api/categories/:id', wrap((req, res) => {
+  // Soft delete: hides it from the form; past entries keep their category name.
+  configDb.prepare('UPDATE categories SET active = 0 WHERE id = ?').run(req.params.id);
+  configDb.prepare('UPDATE items SET active = 0 WHERE category_id = ?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+function upsertItem({ category_id, name, default_unit, default_qty, default_price, frequency }) {
+  name = clean(name);
+  if (!name) throw bad('Item name is required.');
+  if (!configDb.prepare('SELECT 1 FROM categories WHERE id = ?').get(category_id)) throw bad('Unknown category.');
+  const existing = configDb.prepare('SELECT * FROM items WHERE category_id = ? AND name = ?').get(category_id, name);
+  if (existing) {
+    configDb.prepare('UPDATE items SET active = 1 WHERE id = ?').run(existing.id);
+    return { ...existing, active: 1 };
+  }
+  const { lastInsertRowid } = configDb.prepare(`INSERT INTO items
+    (category_id, name, default_unit, default_qty, default_price, frequency) VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(category_id, name, default_unit || null, default_qty ?? null, default_price ?? null,
+      ['monthly', 'yearly', 'other'].includes(frequency) ? frequency : 'other');
+  return configDb.prepare('SELECT * FROM items WHERE id = ?').get(lastInsertRowid);
+}
+
+app.post('/api/items', wrap((req, res) => res.status(201).json(upsertItem(req.body))));
+
+app.put('/api/items/:id', wrap((req, res) => {
+  const cur = configDb.prepare('SELECT * FROM items WHERE id = ?').get(req.params.id);
+  if (!cur) throw bad('Item not found.');
+  const next = { ...cur, ...req.body };
+  next.name = clean(next.name);
+  if (!next.name) throw bad('Item name is required.');
+  if (!['monthly', 'yearly', 'other'].includes(next.frequency)) throw bad('Frequency must be monthly, yearly or other.');
+  for (const k of ['default_qty', 'default_price']) {
+    if (next[k] === '' || next[k] == null) next[k] = null;
+    else if (!(Number(next[k]) >= 0)) throw bad('Default quantity and price must be positive numbers.');
+    else next[k] = Number(next[k]);
+  }
+  configDb.prepare(`UPDATE items SET category_id=?, name=?, default_unit=?, default_qty=?, default_price=?, frequency=? WHERE id=?`)
+    .run(next.category_id, next.name, next.default_unit || null,
+      next.default_qty, next.default_price,
+      next.frequency, cur.id);
+  res.json(configDb.prepare('SELECT * FROM items WHERE id = ?').get(cur.id));
+}));
+
+app.delete('/api/items/:id', wrap((req, res) => {
+  configDb.prepare('UPDATE items SET active = 0 WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+app.post('/api/units', wrap((req, res) => {
+  const name = clean(req.body.name);
+  if (!name) throw bad('Unit is required.');
+  configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)').run(name);
+  res.status(201).json({ name });
+}));
+
+// ---------------- Entries ----------------
+function entryFilter(q) {
+  const where = [], args = [];
+  if (q.from) { where.push('entry_date >= ?'); args.push(q.from); }
+  if (q.to) { where.push('entry_date <= ?'); args.push(q.to); }
+  if (q.period) { where.push('period = ?'); args.push(q.period); }
+  if (q.category) {
+    // Match by id so entries saved before a rename are found too.
+    const cat = configDb.prepare('SELECT id FROM categories WHERE name = ?').get(q.category);
+    if (cat) { where.push('(category_id = ? OR (category_id IS NULL AND category_name = ?))'); args.push(cat.id, q.category); }
+    else { where.push('category_name = ?'); args.push(q.category); }
+  }
+  return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', args };
+}
+
+export function listEntries(q = {}) {
+  const f = entryFilter(q);
+  // category_name stays as saved; current_category is today's name, used for grouping.
+  const names = new Map(configDb.prepare('SELECT id, name FROM categories').all().map((c) => [c.id, c.name]));
+  return budgetDb.prepare(`SELECT * FROM entries ${f.sql} ORDER BY entry_date DESC, id`).all(...f.args)
+    .map((e) => ({ ...e, current_category: names.get(e.category_id) ?? e.category_name }));
+}
+
+app.get('/api/entries', wrap((req, res) => res.json(listEntries(req.query))));
+
+// Save a whole form at once. Rows with item_id === 'other' create the item in config first.
+app.post('/api/entries', wrap((req, res) => {
+  const { entry_date, period = 'monthly', rows } = req.body;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(entry_date || '')) throw bad('A valid date is required.');
+  if (!Array.isArray(rows) || rows.length === 0) throw bad('Add at least one row.');
+
+  const getCat = configDb.prepare('SELECT * FROM categories WHERE id = ?');
+  const getItem = configDb.prepare('SELECT * FROM items WHERE id = ?');
+  const addUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
+  const ins = budgetDb.prepare(`INSERT INTO entries
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, total, note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+
+  // Validate + resolve everything before writing anything.
+  const prepared = rows.map((r, i) => {
+    const cat = getCat.get(r.category_id);
+    if (!cat) throw bad(`Row ${i + 1}: choose a category.`);
+    let item;
+    if (r.item_id === 'other') {
+      if (!clean(r.new_item_name)) throw bad(`Row ${i + 1}: type the new item name.`);
+      item = { pending: true, name: clean(r.new_item_name) };
+    } else {
+      item = getItem.get(r.item_id);
+      if (!item) throw bad(`Row ${i + 1}: choose an item.`);
+    }
+    const qty = Number(r.quantity), price = Number(r.unit_price);
+    const label = `Row ${i + 1} (${item.name})`;
+    if (!(qty > 0)) throw bad(`${label}: quantity must be more than 0.`);
+    if (!(price > 0)) throw bad(`${label}: enter the price you paid.`);
+    return { r, cat, item, qty, price };
+  });
+
+  const created = [];
+  configDb.transaction(() => {
+    for (const p of prepared) {
+      if (p.item.pending) {
+        p.item = upsertItem({
+          category_id: p.cat.id, name: p.item.name, default_unit: p.r.unit,
+          default_qty: p.qty, default_price: p.price, frequency: period,
+        });
+        created.push(p.item);
+      }
+      if (clean(p.r.unit)) addUnit.run(clean(p.r.unit));
+    }
+  })();
+
+  // Remember the last price paid so the form and shopping list estimates stay current —
+  // only when it was bought in the item's usual unit (a monthly electricity bill must not
+  // replace the yearly electricity amount).
+  const setPrice = configDb.prepare('UPDATE items SET default_price = ? WHERE id = ?');
+  const setUnitPrice = configDb.prepare('UPDATE items SET default_price = ?, default_unit = ? WHERE id = ?');
+  configDb.transaction(() => {
+    for (const p of prepared) {
+      if (!p.item?.id) continue;
+      const unit = clean(p.r.unit);
+      const usual = clean(p.item.default_unit);
+      if (!usual && unit) setUnitPrice.run(round2(p.price), unit, p.item.id);
+      else if (usual.toLowerCase() === unit.toLowerCase()) setPrice.run(round2(p.price), p.item.id);
+    }
+  })();
+
+  const ids = [];
+  budgetDb.transaction(() => {
+    for (const p of prepared) {
+      const { lastInsertRowid } = ins.run(entry_date, period, p.cat.id, p.cat.name, p.item.id, p.item.name,
+        p.qty, clean(p.r.unit) || null, round2(p.price), round2(p.qty * p.price), clean(p.r.note) || null);
+      ids.push(lastInsertRowid);
+    }
+  })();
+  res.status(201).json({ saved: ids.length, created_items: created });
+}));
+
+app.put('/api/entries/:id', wrap((req, res) => {
+  const cur = budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(req.params.id);
+  if (!cur) throw bad('Entry not found.');
+  const n = { ...cur, ...req.body };
+  const qty = Number(n.quantity), price = round2(n.unit_price);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
+  if (!(qty > 0) || !(Number(n.unit_price) > 0)) throw bad('Quantity and price must be more than 0.');
+  budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, total=?, note=? WHERE id=?`)
+    .run(n.entry_date, n.period === 'yearly' ? 'yearly' : 'monthly', qty, clean(n.unit) || null, price,
+      round2(qty * price), clean(n.note) || null, cur.id);
+  res.json(budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(cur.id));
+}));
+
+app.delete('/api/entries/:id', wrap((req, res) => {
+  budgetDb.prepare('DELETE FROM entries WHERE id = ?').run(req.params.id);
+  res.json({ ok: true });
+}));
+
+registerFinance(app, wrap, { upsertItem });
+
+// ---------------- Excel export ----------------
+app.get('/api/export', async (req, res) => {
+  try {
+    const inBudget = budgetItemIds();
+    const entries = listEntries(req.query).reverse()
+      .map((e) => ({ ...e, in_budget: e.item_id != null && inBudget.has(e.item_id) ? 'Yes' : 'No' }));
+    const cats = configDb.prepare('SELECT * FROM categories WHERE active = 1 ORDER BY sort_order').all();
+    const items = configDb.prepare(`SELECT i.*, c.name AS category_name FROM items i
+      JOIN categories c ON c.id = i.category_id WHERE i.active = 1 AND c.active = 1
+      ORDER BY c.sort_order, i.name`).all();
+    const q = req.query;
+    const dateWhere = (col) => {
+      const w = [], a = [];
+      if (q.from) { w.push(`${col} >= ?`); a.push(q.from); }
+      if (q.to) { w.push(`${col} <= ?`); a.push(q.to); }
+      return [w.length ? 'WHERE ' + w.join(' AND ') : '', a];
+    };
+    const [iw, ia] = dateWhere('income_date');
+    const income = budgetDb.prepare(`SELECT * FROM income ${iw} ORDER BY income_date, id`).all(...ia);
+    const [cw, ca] = dateWhere('contrib_date');
+    const contributions = budgetDb.prepare(`SELECT * FROM contributions ${cw} ORDER BY contrib_date, id`).all(...ca);
+    const wb = buildWorkbook({ entries, cats, items, filters: q, income, contributions,
+      budgets: budgetRows(), budgetItems: budgetItems(), goals: goalsWithProgress() });
+    const stamp = new Date().toLocaleDateString('en-CA'); // local date, not UTC
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="household-budget-${stamp}.xlsx"`);
+    await wb.xlsx.write(res);
+    res.end();
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// ---------------- Serve built client ----------------
+const dist = path.resolve(__dirname, '..', 'client', 'dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^(?!\/api).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+const PORT = process.env.PORT || 3001;
+const server = app.listen(PORT, '127.0.0.1', () => {
+  console.log(`Household Budget v1.0 running at http://localhost:${PORT}`);
+});
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`\nPort ${PORT} is already in use. Another copy of the app (maybe the old version) is still running.`);
+    console.error('Close that window or press Ctrl+C in it, then start again.\n');
+    process.exit(1);
+  }
+  throw e;
+});

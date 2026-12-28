@@ -1,0 +1,167 @@
+import { DatabaseSync } from 'node:sqlite'; // built into Node 22.13+ — no native build needed
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { SEED, UNITS, MIGRATIONS } from './seed.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export const DATA_DIR = path.resolve(__dirname, '..', 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// ---------- config.db : categories, items, units ----------
+// Opens a database and adds a better-sqlite3-style transaction() helper.
+function open(file) {
+  const db = new DatabaseSync(path.join(DATA_DIR, file));
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  db.transaction = (fn) => (...args) => {
+    db.exec('BEGIN');
+    try { const r = fn(...args); db.exec('COMMIT'); return r; }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
+  };
+  return db;
+}
+
+export const configDb = open('config.db');
+
+configDb.exec(`
+  CREATE TABLE IF NOT EXISTS categories (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    active     INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS items (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    category_id   INTEGER NOT NULL REFERENCES categories(id),
+    name          TEXT NOT NULL COLLATE NOCASE,
+    default_unit  TEXT,
+    default_qty   REAL,
+    default_price REAL,
+    frequency     TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly','yearly','other')),
+    active        INTEGER NOT NULL DEFAULT 1,
+    UNIQUE (category_id, name)
+  );
+  CREATE TABLE IF NOT EXISTS units (
+    name TEXT PRIMARY KEY COLLATE NOCASE
+  );
+`);
+
+// Seed only when empty, so your own edits are never overwritten.
+if (configDb.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
+  const insCat = configDb.prepare('INSERT INTO categories (name, sort_order) VALUES (?, ?)');
+  const insItem = configDb.prepare(`INSERT INTO items
+    (category_id, name, default_unit, default_qty, default_price, frequency) VALUES (?, ?, ?, ?, ?, ?)`);
+  const insUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
+  configDb.transaction(() => {
+    SEED.forEach((cat, i) => {
+      const { lastInsertRowid } = insCat.run(cat.name, (i + 1) * 10);
+      for (const [name, unit, qty, price, freq] of cat.items) {
+        insItem.run(lastInsertRowid, name, unit, qty, price, freq);
+      }
+    });
+    UNITS.forEach((u) => insUnit.run(u));
+  })();
+}
+
+// Savings goals, your budget plan, income sources
+configDb.exec(`
+  CREATE TABLE IF NOT EXISTS goals (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    target      REAL NOT NULL DEFAULT 0,
+    target_date TEXT,
+    active      INTEGER NOT NULL DEFAULT 1
+  );
+  -- Your customised budget: the items you choose from the list, with planned qty and price.
+  CREATE TABLE IF NOT EXISTS budget_items (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id    INTEGER NOT NULL UNIQUE REFERENCES items(id),
+    quantity   REAL NOT NULL DEFAULT 1,
+    unit       TEXT,
+    unit_price REAL NOT NULL DEFAULT 0,
+    frequency  TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly','yearly')),
+    note       TEXT
+  );
+  CREATE TABLE IF NOT EXISTS income_sources (
+    name TEXT PRIMARY KEY COLLATE NOCASE
+  );
+`);
+if (configDb.prepare('SELECT COUNT(*) AS n FROM income_sources').get().n === 0) {
+  const ins = configDb.prepare('INSERT INTO income_sources (name) VALUES (?)');
+  ['Salary', 'Uber', 'Rental income', 'Child benefit', 'Other'].forEach((s) => ins.run(s));
+}
+
+// One-time additions (see MIGRATIONS in seed.js). Never overwrites or re-adds what you changed.
+configDb.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, applied_at TEXT)');
+for (const m of MIGRATIONS) {
+  if (configDb.prepare('SELECT 1 FROM meta WHERE key = ?').get(m.key)) continue;
+  configDb.transaction(() => {
+    const addUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
+    (m.units || []).forEach((u) => addUnit.run(u));
+    for (const r of m.renames || []) {
+      // Rename only if the old name is still there and the new one isn't taken.
+      const cat = configDb.prepare('SELECT id FROM categories WHERE name = ?').get(r.category);
+      if (cat && !configDb.prepare('SELECT 1 FROM items WHERE category_id = ? AND name = ?').get(cat.id, r.to)) {
+        configDb.prepare('UPDATE items SET name = ? WHERE category_id = ? AND name = ?').run(r.to, cat.id, r.from);
+      }
+    }
+    for (const cat of m.categories) {
+      let row = configDb.prepare('SELECT * FROM categories WHERE name = ?').get(cat.name);
+      if (!row) {
+        const after = cat.after && configDb.prepare('SELECT sort_order FROM categories WHERE name = ?').get(cat.after);
+        const order = after ? after.sort_order + 5
+          : configDb.prepare('SELECT COALESCE(MAX(sort_order),0) + 10 AS o FROM categories').get().o;
+        const { lastInsertRowid } = configDb.prepare('INSERT INTO categories (name, sort_order) VALUES (?, ?)').run(cat.name, order);
+        row = { id: lastInsertRowid };
+      }
+      const addItem = configDb.prepare(`INSERT OR IGNORE INTO items
+        (category_id, name, default_unit, default_qty, default_price, frequency) VALUES (?, ?, ?, ?, ?, ?)`);
+      for (const [name, unit, qty, price, freq] of cat.items) addItem.run(row.id, name, unit, qty, price, freq);
+    }
+    configDb.prepare("INSERT INTO meta (key, applied_at) VALUES (?, datetime('now','localtime'))").run(m.key);
+  })();
+}
+
+// ---------- budget.db : your entered expenses ----------
+export const budgetDb = open('budget.db');
+
+budgetDb.exec(`
+  CREATE TABLE IF NOT EXISTS entries (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_date    TEXT NOT NULL,              -- YYYY-MM-DD
+    period        TEXT NOT NULL DEFAULT 'monthly',
+    category_id   INTEGER,
+    category_name TEXT NOT NULL,              -- snapshot, so history survives renames
+    item_id       INTEGER,
+    item_name     TEXT NOT NULL,
+    quantity      REAL NOT NULL DEFAULT 0,
+    unit          TEXT,
+    unit_price    REAL NOT NULL DEFAULT 0,
+    total         REAL NOT NULL DEFAULT 0,
+    note          TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS ix_entries_date ON entries(entry_date);
+
+  CREATE TABLE IF NOT EXISTS income (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    income_date TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    amount      REAL NOT NULL,
+    note        TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS ix_income_date ON income(income_date);
+
+  -- Money put into (positive) or taken out of (negative) a savings goal
+  CREATE TABLE IF NOT EXISTS contributions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    goal_id      INTEGER NOT NULL,
+    goal_name    TEXT NOT NULL,
+    contrib_date TEXT NOT NULL,
+    amount       REAL NOT NULL,
+    note         TEXT,
+    created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
+  CREATE INDEX IF NOT EXISTS ix_contrib_date ON contributions(contrib_date);
+`);

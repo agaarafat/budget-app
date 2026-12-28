@@ -1,0 +1,15 @@
+node_modules/
+client/dist/
+
+# Your household data: never commit
+data/
+*.db
+*.db-shm
+*.db-wal
+*.xlsx
+
+# Local settings and logs
+.env
+.env.*
+.claude/
+*.log

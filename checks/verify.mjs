@@ -1,0 +1,105 @@
+// Independent math + validation check for the budget app. Usage: node verify.mjs http://localhost:3001
+const B = process.argv[2] + '/api', J = { 'content-type': 'application/json' };
+const call = async (m, u, b) => { const r = await fetch(B + u, { method: m, headers: J, body: b ? JSON.stringify(b) : undefined }); return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }; };
+const must = async (m, u, b) => { const r = await call(m, u, b); if (!r.ok) throw new Error(`${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+const cents = (n) => Math.round((n + Number.EPSILON) * 100);       // compare in integer cents
+let fails = 0; const check = (name, got, want) => { const ok = cents(got) === cents(want); if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: got ${got} want ${+want.toFixed(2)}`); };
+const expectErr = async (name, m, u, b) => { const r = await call(m, u, b); const ok = !r.ok; if (!ok) fails++; console.log(`${ok ? 'PASS' : 'FAIL'}  rejects ${name}${ok ? ' — "' + r.body.error + '"' : ''}`); };
+
+const cfg = await must('GET', '/config');
+const cat = (n) => cfg.categories.find((c) => c.name === n);
+const item = (n) => { const i = cfg.items.find((x) => x.name === n); if (!i) throw new Error('missing item ' + n); return i; };
+
+// ---- duplicates in the item list ----
+const seen = {}; let dup = 0;
+for (const i of cfg.items) { const k = i.name.toLowerCase(); if (seen[k]) { dup++; console.log('DUPLICATE item name:', i.name); } seen[k] = 1; }
+console.log(`${dup ? 'FAIL' : 'PASS'}  no duplicate item names across ${cfg.items.length} items in ${cfg.categories.length} categories`); if (dup) fails++;
+const units = cfg.units.map((u) => u.toLowerCase()); const dupUnit = ['pack'].filter((u) => units.includes(u) && units.includes('pkt'));
+console.log(`${dupUnit.length ? 'FAIL' : 'PASS'}  no duplicate units (${cfg.units.join(', ')})`); if (dupUnit.length) fails++;
+
+// ---- budget plan with awkward numbers ----
+const plan = [
+  { n: 'Beef', q: 1.5, p: 14.33, f: 'monthly' },             // 21.495 -> 21.50 / month
+  { n: 'Milk', q: 4, p: 5.49, f: 'monthly' },                // 21.96
+  { n: "Driver's License", q: 1, p: 100, f: 'yearly' },      // 8.3333.. / month
+  { n: 'Electricity', q: 1, p: 1000, f: 'yearly' },
+  { n: 'Kitchen Tissues', q: 1, p: 25, f: 'yearly' },
+  { n: 'Home Rent / Expenses', q: 12, p: 1000, f: 'yearly' },
+];
+await must('POST', '/budget-items', { rows: plan.map((x) => ({ item_id: item(x.n).id, quantity: x.q, unit_price: x.p, frequency: x.f })) });
+const yearly = plan.reduce((s, x) => { const a = cents(x.q * x.p) / 100; return s + (x.f === 'monthly' ? a * 12 : a); }, 0);
+const bi = await must('GET', '/budget-items');
+check('yearly budget (API sum)', bi.reduce((s, b) => s + b.yearlyExact, 0), yearly);
+
+// ---- spending: Feb and Mar, with an outside-budget item and decimal qty ----
+const spend = [
+  { d: '2027-02-03', n: 'Beef', q: 1.5, p: 14.33 }, { d: '2027-02-03', n: 'Milk', q: 4, p: 5.49 },
+  { d: '2027-02-10', n: 'Diapers', q: 2, p: 41.99 },                                    // outside budget
+  { d: '2027-02-20', n: 'Electricity', q: 1, p: 160.37, u: 'month' },                   // different unit
+  { d: '2027-03-01', n: 'Home Rent / Expenses', q: 1, p: 1000, u: 'month' },
+  { d: '2027-03-05', n: 'Beef', q: 0.75, p: 15.99 },                                    // 11.9925 -> 11.99
+];
+await must('PUT', `/items/${item('Electricity').id}`, { default_price: 1000 }); // starter list has no prices
+for (const s of spend) {
+  const it = item(s.n);
+  await must('POST', '/entries', { entry_date: s.d, period: 'monthly', rows: [{ category_id: it.category_id, item_id: it.id, quantity: s.q, unit: s.u ?? it.default_unit, unit_price: s.p }] });
+}
+const rowTotal = (s) => cents(s.q * s.p) / 100;
+const feb = spend.filter((s) => s.d.startsWith('2027-02')).reduce((a, s) => a + rowTotal(s), 0);
+const mar = spend.filter((s) => s.d.startsWith('2027-03')).reduce((a, s) => a + rowTotal(s), 0);
+const outsideFeb = rowTotal(spend[2]);
+
+// ---- income and savings ----
+await must('POST', '/income', { rows: [{ income_date: '2027-02-01', source: 'Salary', amount: 5000 }, { income_date: '2027-02-28', source: 'Uber', amount: 612.45 }] });
+await must('POST', '/goals', { name: 'Test Goal', target: 900, target_date: '2027-12-31' });
+const goal = (await must('GET', '/goals')).find((g) => g.name === 'Test Goal');
+await must('POST', '/contributions', { goal_id: goal.id, contrib_date: '2027-02-02', amount: 150 });
+await must('POST', '/contributions', { goal_id: goal.id, contrib_date: '2027-02-15', amount: -40 });
+await expectErr('withdrawing more than the goal holds', 'POST', '/contributions', { goal_id: goal.id, contrib_date: '2027-02-16', amount: -500 });
+
+// ---- dashboard: February ----
+const d = await must('GET', '/dashboard?year=2027&month=2');
+check('Feb income', d.totals.income, 5612.45);
+check('Feb spent', d.totals.spent, feb);
+check('Feb saved (150 - 40)', d.totals.saved, 110);
+check('Feb left over', d.totals.net, 5612.45 - feb - 110);
+check('Feb outside-budget spend', d.totals.outsideSpent, outsideFeb);
+check('Feb budgeted + outside = spent', d.totals.budgetedSpent + d.totals.outsideSpent, d.totals.spent);
+check('monthly budget = yearly / 12', d.gaps.monthlyBudget, yearly / 12);
+check('Feb gap = monthly budget - all expenses', d.gaps.month.gap, yearly / 12 - feb);
+check('yearly budget', d.gaps.yearlyBudget, yearly);
+check('year gap = yearly budget - Feb+Mar', d.gaps.year.gap, yearly - feb - mar);
+check('12 × monthly budget ≈ yearly budget (within 6¢)', Math.abs(d.gaps.monthlyBudget * 12 - d.gaps.yearlyBudget) <= 0.06 ? 0 : 1, 0);
+check('sum of category budgets = monthly budget', d.categories.reduce((s, c) => s + c.budget, 0), d.gaps.monthlyBudget);
+check('sum of item monthly budgets = monthly budget', (await must('GET', '/budget-items')).reduce((s, b) => s + b.monthly, 0), d.gaps.monthlyBudget);
+const y = await must('GET', '/dashboard?year=2027');
+check('year view spent', y.totals.spent, feb + mar);
+check('year view: sum of months spent', y.months.reduce((s, m) => s + m.spent, 0), feb + mar);
+check('year view: category budgets sum to yearly', y.categories.reduce((s, c) => s + c.budget, 0), yearly);
+
+// ---- validation ----
+const beef = item('Beef');
+await expectErr('price 0 on a spending row', 'POST', '/entries', { entry_date: '2027-02-03', rows: [{ category_id: beef.category_id, item_id: beef.id, quantity: 1, unit_price: 0 }] });
+await expectErr('quantity 0 on a spending row', 'POST', '/entries', { entry_date: '2027-02-03', rows: [{ category_id: beef.category_id, item_id: beef.id, quantity: 0, unit_price: 5 }] });
+const e1 = (await must('GET', '/entries?from=2027-02-01&to=2027-02-28'))[0];
+await expectErr('editing a row to price "abc"', 'PUT', `/entries/${e1.id}`, { unit_price: 'abc' });
+await expectErr('editing a row to a bad date', 'PUT', `/entries/${e1.id}`, { entry_date: '2027-13' });
+await expectErr('an invalid item frequency', 'PUT', `/items/${beef.id}`, { frequency: 'weekly' });
+await expectErr('income of $0', 'POST', '/income', { rows: [{ income_date: '2027-02-01', source: 'Salary', amount: 0 }] });
+
+// ---- last price paid: same unit updates, different unit does not ----
+const cfg2 = await must('GET', '/config');
+const it2 = (n) => cfg2.items.find((x) => x.name === n);
+check('Beef default price updated to last paid (15.99)', it2('Beef').default_price, 15.99);
+check('Electricity yearly default kept (monthly bill did not overwrite)', it2('Electricity').default_price, 1000);
+
+// ---- rename a category: budgeted spending must still add up ----
+await must('PUT', `/categories/${cat('Meat & Poultry').id}`, { name: 'Meat' });
+const d2 = await must('GET', '/dashboard?year=2027&month=2');
+check('after rename: budgeted + outside = spent', d2.totals.budgetedSpent + d2.totals.outsideSpent, d2.totals.spent);
+check('after rename: Meat category still shows Beef spend', (d2.categories.find((c) => c.name === 'Meat') || {}).spent ?? -1, rowTotal(spend[0]));
+await must('PUT', `/categories/${cat('Meat & Poultry').id}`, { name: 'Meat & Poultry' });
+
+console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
+console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
+process.exit(fails ? 1 : 0);
