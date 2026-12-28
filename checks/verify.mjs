@@ -100,6 +100,17 @@ check('after rename: budgeted + outside = spent', d2.totals.budgetedSpent + d2.t
 check('after rename: Meat category still shows Beef spend', (d2.categories.find((c) => c.name === 'Meat') || {}).spent ?? -1, rowTotal(spend[0]));
 await must('PUT', `/categories/${cat('Meat & Poultry').id}`, { name: 'Meat & Poultry' });
 
+// ---- slips: everything saved together is one slip ----
+const slipRow = (n, p) => ({ category_id: item(n).category_id, item_id: item(n).id, quantity: 1, unit: 'each', unit_price: p });
+await must('POST', '/entries', { entry_date: '2028-01-05', period: 'monthly', rows: [slipRow('Bread', 3), slipRow('Salmon', 9), slipRow('Oil', 7)] });
+await must('POST', '/entries', { entry_date: '2028-01-05', period: 'monthly', rows: [slipRow('Bread', 4)] });
+const slipRows = await must('GET', '/entries?from=2028-01-01&to=2028-01-31');
+const slipIds = [...new Set(slipRows.map((r) => r.slip_id))];
+check('two saves on one day make two slips', slipIds.length, 2);
+check('first slip holds its 3 entries', slipRows.filter((r) => r.slip_id === slipIds[0]).length, 3);
+const fishOnly = await must('GET', '/entries?from=2028-01-01&to=2028-01-31&category=Fish');
+check('filtered slip still reports its full size', fishOnly[0].slip_items, 3);
+
 console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
 process.exit(fails ? 1 : 0);
