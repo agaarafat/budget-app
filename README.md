@@ -118,6 +118,8 @@ The `data` folder is created the first time you start the app. Git ignores it, s
 
 To back up, **stop the app and copy the whole `data` folder**, including any `-wal` and `-shm` files, which can hold recent changes. To restore, stop the app and replace the folder with your copy.
 
+**Automatic backups:** if there is a folder named `budget-data` next to the app's folder with a `backup.bat` in it, `start.bat` runs `backup.bat auto` before starting the app. If you send backups to GitHub, use a separate **private** repository. Never commit your data to a public one.
+
 The app has no login, so do not put it on the internet as it is.
 
 ## Development
