@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { api } from './api.js';
 import Dashboard from './Dashboard.jsx';
 import EntryForm from './EntryForm.jsx';
+import Returns from './Returns.jsx';
 import Income from './Income.jsx';
 import Savings from './Savings.jsx';
 import Budgets from './Budgets.jsx';
@@ -51,6 +52,7 @@ export default function App() {
         {/* Kept mounted (just hidden) so rows you have typed but not saved are not lost when you switch tabs. */}
         <div hidden={tab !== 'entry'}>
           <EntryForm config={config} reloadConfig={reload} prefill={prefill} onPrefillUsed={() => setPrefill(null)} />
+          <Returns active={tab === 'entry'} config={config} />
         </div>
         <div hidden={tab !== 'income'}><Income active={tab === 'income'} /></div>
         {tab === 'savings' && <Savings />}

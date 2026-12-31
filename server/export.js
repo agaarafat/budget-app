@@ -47,15 +47,18 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     { header: 'GST/QST applied', key: 'taxed', width: 17 },
     { header: 'GST', key: 'gst', width: 11 },
     { header: 'QST', key: 'qst', width: 11 },
+    { header: 'Type', key: 'type', width: 10 },
+    { header: 'Purchase date (returns)', key: 'purchase_date', width: 23 },
   ];
   entries.forEach((e, i) => {
     const r = i + 2;
     const a = entryAmounts(e.quantity, e.unit_price, e.taxable);
     const tax = (rate) => `IF(L${r}="Yes",ROUND(ROUND(E${r}*G${r},2)*${rate},2),0)`;
-    ws.addRow({ ...e, taxed: e.taxable ? 'Yes' : 'No',
+    ws.addRow({ ...e, type: e.return_of ? 'Return' : 'Purchase', taxed: e.taxable ? 'Yes' : 'No',
       gst: { formula: tax(GST_RATE), result: a.gst },
       qst: { formula: tax(QST_RATE), result: a.qst },
-      total: { formula: `ROUND(E${r}*G${r},2)+M${r}+N${r}`, result: e.total } });
+      // The last return of a purchase can differ by a cent to match what was paid; keep it as saved.
+      total: Math.abs(a.total - e.total) < 0.005 ? { formula: `ROUND(E${r}*G${r},2)+M${r}+N${r}`, result: e.total } : e.total });
   });
   const last = entries.length + 1;
   const taxSum = (col, k) => ({ formula: `SUM(${col}2:${col}${Math.max(last, 2)})`,
@@ -69,7 +72,7 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
   ws.getColumn('gst').numFmt = MONEY;
   ws.getColumn('qst').numFmt = MONEY;
   styleHeader(ws);
-  ws.autoFilter = { from: 'A1', to: `N${Math.max(last, 1)}` };
+  ws.autoFilter = { from: 'A1', to: `P${Math.max(last, 1)}` };
 
   // ---- Sheet 2: Summary by category (SUMIF against Entries) ----
   const sum = wb.addWorksheet('By Category');

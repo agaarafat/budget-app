@@ -51,6 +51,15 @@ table.entry td.tax { padding-top: 11px; }
 td.tax input[type=checkbox] { width: auto; margin: 0 6px 0 0; vertical-align: middle; }
 td.tax .muted { font-size: 12px; }
 td.tax-sum { text-align: right; }
+.returns { margin-top: 16px; }
+.returns h3 { margin: 0 0 4px; }
+.returns p { margin: 0 0 12px; }
+.slip-pick { flex: 1; min-width: 260px; }
+.toolbar .slip-pick select { width: 100%; }
+.return-end { margin: 12px 0 0; }
+.return-end .note { width: 320px; max-width: 100%; }
+.toolbar.return-end .note input { width: 100%; }
+input:disabled, select:disabled { background: #f1f2f4; color: var(--muted); }
 tr.slip { cursor: pointer; }
 tr.slip td { padding-top: 9px; padding-bottom: 9px; }
 tr.slip:hover td, tr.slip.open td { background: #f3f5f8; }

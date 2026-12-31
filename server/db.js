@@ -175,6 +175,12 @@ if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name ===
   budgetDb.exec('ALTER TABLE entries ADD COLUMN taxable INTEGER NOT NULL DEFAULT 0');
 }
 
+// A return is an entry with a negative quantity and total; return_of is the id of the purchase.
+if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'return_of')) {
+  budgetDb.exec('ALTER TABLE entries ADD COLUMN return_of INTEGER');
+}
+budgetDb.exec('CREATE INDEX IF NOT EXISTS ix_entries_return ON entries(return_of)');
+
 // Entries saved together share a slip_id (the id of the first entry in that save).
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'slip_id')) {
   budgetDb.exec('ALTER TABLE entries ADD COLUMN slip_id INTEGER');

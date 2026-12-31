@@ -20,6 +20,7 @@ export const api = {
   addUnit: (name) => req('POST', '/api/units', { name }),
   entries: (q) => req('GET', '/api/entries?' + new URLSearchParams(clean(q))),
   saveEntries: (payload) => req('POST', '/api/entries', payload),
+  saveReturn: (payload) => req('POST', '/api/returns', payload),
   updateEntry: (id, e) => req('PUT', `/api/entries/${id}`, e),
   deleteEntry: (id) => req('DELETE', `/api/entries/${id}`),
   budgetItems: () => req('GET', '/api/budget-items'),
