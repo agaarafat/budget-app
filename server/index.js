@@ -125,7 +125,9 @@ export function listEntries(q = {}) {
   const f = entryFilter(q);
   // category_name stays as saved; current_category is today's name, used for grouping.
   const names = new Map(configDb.prepare('SELECT id, name FROM categories').all().map((c) => [c.id, c.name]));
-  return budgetDb.prepare(`SELECT * FROM entries ${f.sql} ORDER BY entry_date DESC, id`).all(...f.args)
+  // slip_items is the size of the whole slip, even when the filter shows only part of it.
+  return budgetDb.prepare(`SELECT *, (SELECT COUNT(*) FROM entries s WHERE s.slip_id = entries.slip_id) AS slip_items
+    FROM entries ${f.sql} ORDER BY entry_date DESC, id`).all(...f.args)
     .map((e) => ({ ...e, current_category: names.get(e.category_id) ?? e.category_name }));
 }
 
@@ -199,6 +201,9 @@ app.post('/api/entries', wrap((req, res) => {
         p.qty, clean(p.r.unit) || null, round2(p.price), round2(p.qty * p.price), clean(p.r.note) || null);
       ids.push(lastInsertRowid);
     }
+    // Everything saved together is one slip.
+    const setSlip = budgetDb.prepare('UPDATE entries SET slip_id = ? WHERE id = ?');
+    ids.forEach((id) => setSlip.run(ids[0], id));
   })();
   res.status(201).json({ saved: ids.length, created_items: created });
 }));

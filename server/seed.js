@@ -7,10 +7,59 @@ export const UNITS = [
   'box', 'roll', 'bag', 'each', 'month', 'year', 'can', 'jar',
 ];
 
-// One-time additions for future versions. Each block runs once (recorded in the config.db
+// One-time additions, for new and existing installs. Each block runs once (recorded in the config.db
 // `meta` table), so anything you rename or remove in the app is never added back.
 // Example: { key: '2027-xx-name', units: [], renames: [{ category, from, to }], categories: [{ name, after, items: [...] }] }
-export const MIGRATIONS = [];
+export const MIGRATIONS = [
+  { key: '2026-12-clothing-beauty-subscriptions', categories: [
+    { name: 'Beauty & Fashion', after: 'Personal Care', items: [
+      ['Face Wash', 'year', 1, null, 'yearly'],
+      ['Face Care (serum, masks)', 'year', 1, null, 'yearly'],
+      ['Sunscreen', 'year', 1, null, 'yearly'],
+      ['Lip Care', 'year', 1, null, 'yearly'],
+      ['Hand & Nail Care', 'year', 1, null, 'yearly'],
+      ['Makeup & Remover', 'year', 1, null, 'yearly'],
+      ['Perfume & Deodorant', 'year', 1, null, 'yearly'],
+      ['Shaving & Hair Removal', 'year', 1, null, 'yearly'],
+      ['Haircut & Hairdressing', 'month', 1, null, 'monthly'],
+      ['Hair Styling & Color', 'year', 1, null, 'yearly'],
+      ['Salon & Spa', 'year', 1, null, 'yearly'],
+      ['Bags & Wallets', 'year', 1, null, 'yearly'],
+      ['Jewelry & Watches', 'year', 1, null, 'yearly'],
+      ['Sunglasses', 'year', 1, null, 'yearly'],
+      ['Fashion Accessories (belts, scarves, hair clips)', 'year', 1, null, 'yearly'],
+    ]},
+    { name: 'Clothing & Footwear', after: 'Parenting', items: [
+      ["Men's Clothing", 'year', 1, null, 'yearly'],
+      ["Women's Clothing", 'year', 1, null, 'yearly'],
+      ["Kids' Clothing", 'year', 1, null, 'yearly'],
+      ['Formal & Festive Wear', 'year', 1, null, 'yearly'],
+      ['Underwear & Socks', 'year', 1, null, 'yearly'],
+      ['Sleepwear', 'year', 1, null, 'yearly'],
+      ['Sportswear', 'year', 1, null, 'yearly'],
+      ['Swimwear', 'year', 1, null, 'yearly'],
+      ['Winter Jackets & Snowsuits', 'year', 1, null, 'yearly'],
+      ['Winter Boots', 'year', 1, null, 'yearly'],
+      ['Winter Accessories (gloves, hats, scarves)', 'year', 1, null, 'yearly'],
+      ['Shoes & Sneakers', 'year', 1, null, 'yearly'],
+      ['Sandals & Slippers', 'year', 1, null, 'yearly'],
+      ['Alterations & Dry Cleaning', 'year', 1, null, 'yearly'],
+    ]},
+    { name: 'Subscriptions & Events', after: 'Lifestyle & Maintenance', items: [
+      ['Netflix', 'month', 1, null, 'monthly'],
+      ['Amazon Prime', 'month', 1, null, 'monthly'],
+      ['Disney+', 'month', 1, null, 'monthly'],
+      ['YouTube Premium', 'month', 1, null, 'monthly'],
+      ['Music Streaming (Spotify, Apple Music)', 'month', 1, null, 'monthly'],
+      ['Video Games & Game Subscriptions', 'month', 1, null, 'monthly'],
+      ['Apps & Cloud Storage', 'month', 1, null, 'monthly'],
+      ['News & Magazines', 'month', 1, null, 'monthly'],
+      ['Gym Membership', 'month', 1, null, 'monthly'],
+      ['Other Subscriptions', 'month', 1, null, 'monthly'],
+      ['Event Tickets (concerts, sports, shows)', 'year', 1, null, 'yearly'],
+    ]},
+  ]},
+];
 
 export const SEED = [
   { name: 'Meat & Poultry', items: [

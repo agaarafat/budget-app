@@ -46,6 +46,12 @@ td.total { padding-top: 11px; font-weight: 600; white-space: nowrap; }
 td.grand { font-size: 16px; font-weight: 700; color: var(--accent); padding-top: 12px; white-space: nowrap; }
 tfoot td { border-bottom: 0; padding-top: 10px; }
 tr.editing td { background: #f6f9fd; }
+tr.slip { cursor: pointer; }
+tr.slip td { padding-top: 9px; padding-bottom: 9px; }
+tr.slip:hover td, tr.slip.open td { background: #f3f5f8; }
+tr.slip button { background: none; border: 0; padding: 0; color: var(--ink); font-weight: 600; white-space: nowrap; }
+tr.slip .arrow { display: inline-block; width: 16px; color: var(--muted); }
+tr.slip-item td:first-child { padding-left: 22px; }
 .muted { color: var(--muted); } .small { font-size: 12px; } .center { text-align: center; padding: 24px; }
 .nowrap { white-space: nowrap; }
 
@@ -54,7 +60,7 @@ tr.editing td { background: #f6f9fd; }
 .banner.ok { background: #e7f5ec; color: var(--ok); }
 .banner.error { background: #fdecea; color: var(--err); }
 
-.summary { display: grid; grid-template-columns: 160px 120px 1fr; gap: 16px; margin-bottom: 16px; align-items: start; }
+.summary { display: grid; grid-template-columns: 160px 100px 100px 1fr; gap: 16px; margin-bottom: 16px; align-items: start; }
 .stat { background: #f7f8fa; border-radius: 10px; padding: 12px; }
 .stat span { display: block; font-size: 12px; color: var(--muted); }
 .stat strong { font-size: 20px; }

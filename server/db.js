@@ -116,7 +116,11 @@ for (const m of MIGRATIONS) {
       }
       const addItem = configDb.prepare(`INSERT OR IGNORE INTO items
         (category_id, name, default_unit, default_qty, default_price, frequency) VALUES (?, ?, ?, ?, ?, ?)`);
-      for (const [name, unit, qty, price, freq] of cat.items) addItem.run(row.id, name, unit, qty, price, freq);
+      // Skip names already used in any category, so nothing you added yourself is duplicated.
+      const nameTaken = configDb.prepare('SELECT 1 FROM items WHERE name = ?');
+      for (const [name, unit, qty, price, freq] of cat.items) {
+        if (!nameTaken.get(name)) addItem.run(row.id, name, unit, qty, price, freq);
+      }
     }
     configDb.prepare("INSERT INTO meta (key, applied_at) VALUES (?, datetime('now','localtime'))").run(m.key);
   })();
@@ -165,3 +169,24 @@ budgetDb.exec(`
   );
   CREATE INDEX IF NOT EXISTS ix_contrib_date ON contributions(contrib_date);
 `);
+
+// Entries saved together share a slip_id (the id of the first entry in that save).
+if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'slip_id')) {
+  budgetDb.exec('ALTER TABLE entries ADD COLUMN slip_id INTEGER');
+}
+budgetDb.exec('CREATE INDEX IF NOT EXISTS ix_entries_slip ON entries(slip_id)');
+
+// Entries saved before slips existed: rows from one save were written within a second of each other.
+const noSlip = budgetDb.prepare("SELECT id, strftime('%s', created_at) AS t FROM entries WHERE slip_id IS NULL ORDER BY id").all();
+if (noSlip.length) {
+  const setSlip = budgetDb.prepare('UPDATE entries SET slip_id = ? WHERE id = ?');
+  budgetDb.transaction(() => {
+    let slip = null, prev = null;
+    for (const e of noSlip) {
+      const gap = Number(e.t) - prev;
+      if (slip === null || gap < 0 || gap > 1) slip = e.id;
+      setSlip.run(slip, e.id);
+      prev = Number(e.t);
+    }
+  })();
+}
