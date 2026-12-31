@@ -5,11 +5,22 @@ async function req(method, url, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.login) window.dispatchEvent(new Event('login-needed'));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
 
 export const api = {
+  session: () => req('GET', '/api/session'),
+  login: (b) => req('POST', '/api/login', b),
+  logout: () => req('POST', '/api/logout'),
+  settings: () => req('GET', '/api/settings'),
+  saveProfile: (p) => req('PUT', '/api/settings/profile', p),
+  saveLogin: (l) => req('PUT', '/api/settings/login', l),
+  backup: () => req('GET', '/api/backup'),
+  saveBackup: (b) => req('PUT', '/api/backup', b),
+  backUpNow: () => req('POST', '/api/backup'),
+  restoreBackup: (id) => req('POST', '/api/backup/restore', { id }),
   config: () => req('GET', '/api/config'),
   addCategory: (name) => req('POST', '/api/categories', { name }),
   renameCategory: (id, name) => req('PUT', `/api/categories/${id}`, { name }),

@@ -111,8 +111,9 @@ The workbook has eleven sheets, with live formulas for the main totals:
 
 | File | Contents |
 |---|---|
-| `data/config.db` | Categories, items, units, budget plan, savings goals, accounts and income sources |
+| `data/config.db` | Categories, items, units, budget plan, savings goals, accounts, income sources and user information |
 | `data/budget.db` | Spending, income, savings activity and transfers |
+| `data/settings.json` | Login (the password is stored scrambled) and cloud backup settings for this PC |
 
 The `data` folder is created the first time you start the app. Git ignores it, so **it is not backed up to GitHub**.
 
@@ -120,7 +121,22 @@ To back up, **stop the app and copy the whole `data` folder**, including any `-w
 
 **Automatic backups:** if there is a folder named `budget-data` next to the app's folder with a `backup.bat` in it, `start.bat` runs `backup.bat auto` before starting the app. If you send backups to GitHub, use a separate **private** repository. Never commit your data to a public one.
 
-The app has no login, so do not put it on the internet as it is.
+### Cloud backup (optional)
+
+In **Settings → Cloud backup**, choose OneDrive, Google Drive, Dropbox or another folder. The app saves dated copies in a `Household Budget Backups` folder there, and the cloud's desktop app uploads them. For Google Drive or Dropbox, install its desktop app and sign in first.
+
+- **Back up automatically** saves a copy when the app starts and a minute or two after a change. **Back up now** saves one right away.
+- **Restore** replaces everything in the app with the backup you choose. Your current data is backed up first.
+- The newest 10 backups are kept, plus the last one of each day for 60 days. Older ones are removed.
+- Backups are not encrypted. The password and the backup settings are not included.
+
+### Password
+
+In **Settings → Username and password**, set a username and password and tick **Password protect this app**. The app then asks for them each time it starts. This keeps others out of the app, but it does not encrypt the files in the `data` folder.
+
+**Forgot the password?** Close the app, run `node scripts/reset-login.mjs` in the app's folder and start it again. Your budget data is kept.
+
+The app is made for use on your own PC. Do not put it on the internet, even with a password.
 
 ## Development
 
@@ -137,6 +153,8 @@ server/
   index.js     API for items and spending; also serves the interface
   finance.js   budgets, income, savings goals and dashboard calculations
   accounts.js  accounts, statements and transfers
+  settings.js  login and user information
+  backup.js    cloud backup and restore
   db.js        creates and opens the databases
   seed.js      starter categories and items
   export.js    Excel workbook
@@ -146,8 +164,10 @@ shared/
   tax.js       GST/QST rates and totals, used by the server and the interface
 scripts/
   update.mjs   gets the latest version of main, used by start.bat
+  reset-login.mjs removes a forgotten password
 checks/
   verify.mjs   automated checks of calculations and validation
+  settings.mjs automated checks of the login, backup and restore
 ```
 
 ### Running the checks
@@ -158,6 +178,7 @@ Start the app in the separate copy, then run this in a second terminal:
 
 ```bash
 node checks/verify.mjs http://localhost:3001
+node checks/settings.mjs http://localhost:3001
 ```
 
 ## Troubleshooting

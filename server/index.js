@@ -6,6 +6,8 @@ import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
 import { registerAccounts, requireFunds, keepFunded, requireAccount, changeAccount, activeAccounts, accountNames, accountsWithBalance, listTransfers } from './accounts.js';
 import { entryAmounts, qtyLeft, refundFor } from '../shared/tax.js';
+import { registerLogin } from './settings.js';
+import { registerBackup, backupError } from './backup.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -22,6 +24,8 @@ const wrap = (fn) => (req, res) => {
 };
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
+registerLogin(app, wrap); // first: every route below needs the login when it is on
+
 // ---------------- Config: categories / items / units ----------------
 app.get('/api/config', wrap((req, res) => {
   res.json({
@@ -30,6 +34,7 @@ app.get('/api/config', wrap((req, res) => {
     units: configDb.prepare('SELECT name FROM units ORDER BY name').all().map((u) => u.name),
     budget_item_ids: [...budgetItemIds()],
     accounts: activeAccounts().map(({ id, name, type }) => ({ id, name, type })),
+    backup_error: backupError(),
   });
 }));
 
@@ -291,6 +296,7 @@ app.delete('/api/entries/:id', wrap((req, res) => {
 
 registerFinance(app, wrap, { upsertItem });
 registerAccounts(app, wrap);
+registerBackup(app, wrap);
 
 // ---------------- Excel export ----------------
 app.get('/api/export', async (req, res) => {
