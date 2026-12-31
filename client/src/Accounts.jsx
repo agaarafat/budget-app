@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { api, money, today } from './api.js';
+import React, { useEffect, useRef, useState } from 'react';
+import { api, money, today, round2 } from './api.js';
 import AccountSelect from './AccountSelect.jsx';
 
 const TYPES = { checking: 'Checking', savings: 'Savings', credit: 'Credit card', cash: 'Cash', other: 'Other' };
@@ -20,17 +20,22 @@ export default function Accounts({ config, reloadConfig }) {
 
   const load = async () => setList(await api.accounts());
   useEffect(() => { load().catch((e) => setMsg({ type: 'error', text: e.message })); }, []);
+  const busy = useRef(false); // a double click must not record a transfer twice
   const run = async (fn, ok) => {
+    if (busy.current) return;
+    busy.current = true;
     try { await fn(); await load(); await reloadConfig(); setMsg(ok ? { type: 'ok', text: ok } : null); }
     catch (e) { setMsg({ type: 'error', text: e.message }); }
+    busy.current = false;
   };
 
   if (openId) return <Statement id={openId} back={() => { setOpenId(null); setMsg(null); load(); }} reloadConfig={reloadConfig} />;
   if (!list) return msg ? <div className={`banner ${msg.type}`}>{msg.text}</div> : <div className="card muted">Loading…</div>;
 
   const open = list.filter((a) => a.active), closed = list.filter((a) => !a.active);
-  const have = open.filter((a) => !isCredit(a)).reduce((s, a) => s + a.balance, 0);
-  const owed = open.filter(isCredit).reduce((s, a) => s - a.balance, 0);
+  const have = round2(open.filter((a) => !isCredit(a)).reduce((s, a) => s + a.balance, 0));
+  const owed = round2(open.filter(isCredit).reduce((s, a) => s - a.balance, 0));
+  const net = round2(have - owed);
   const setM = (k) => (e) => setMove({ ...move, [k]: e.target.value });
 
   return (
@@ -49,8 +54,8 @@ export default function Accounts({ config, reloadConfig }) {
         {open.length > 0 && (
           <div className="summary accounts-summary">
             <div className="stat"><span>Money you have</span><strong>{money(have)}</strong></div>
-            <div className="stat"><span>Owed on credit cards</span><strong>{money(owed + 0)}</strong></div>
-            <div className="stat"><span>Total after what you owe</span><strong className={have - owed < 0 ? 'bad' : ''}>{money(have - owed)}</strong></div>
+            <div className="stat"><span>Owed on credit cards</span><strong>{money(owed)}</strong></div>
+            <div className="stat"><span>Total after what you owe</span><strong className={net < 0 ? 'bad' : ''}>{money(net)}</strong></div>
           </div>
         )}
         <div className="accounts">
@@ -151,7 +156,7 @@ function Statement({ id, back, reloadConfig }) {
       {error && <div className="banner error">{error}</div>}
 
       <div className="summary accounts-summary">
-        <div className="stat"><span>Balance now</span><strong className={a.balance < 0 && !isCredit(a) ? 'bad' : ''}>{showBalance(a, a.balance)}</strong></div>
+        <div className="stat"><span>Balance</span><strong className={a.balance < 0 && !isCredit(a) ? 'bad' : ''}>{showBalance(a, a.balance)}</strong></div>
         <div className="stat"><span>{isCredit(a) ? 'Payments and refunds' : 'Money in'}, this period</span><strong>{money(s.money_in)}</strong></div>
         <div className="stat"><span>{isCredit(a) ? 'Charges' : 'Money out'}, this period</span><strong>{money(s.money_out)}</strong></div>
       </div>
@@ -169,6 +174,9 @@ function Statement({ id, back, reloadConfig }) {
         <table>
           <thead><tr><th>Date</th><th>Type</th><th>Details</th><th>Note</th><th className="num">{isCredit(a) ? 'Payment / refund' : 'Money in'}</th>
             <th className="num">{isCredit(a) ? 'Charge' : 'Money out'}</th><th className="num">Balance</th><th /></tr></thead>
+          {s.not_started ? (
+            <tbody><tr><td colSpan={8} className="muted center">This account starts on {a.start_date}, after these dates.</td></tr></tbody>
+          ) : (
           <tbody>
             <tr className="statement-edge"><td>{s.broughtForward ? s.from : a.start_date}</td>
               <td colSpan={5}>{s.broughtForward ? 'Balance brought forward' : 'Starting amount'}</td>
@@ -187,6 +195,7 @@ function Statement({ id, back, reloadConfig }) {
               <td className="num">{money(s.money_in)}</td><td className="num">{money(s.money_out)}</td>
               <td className="num">{showBalance(a, s.closing)}</td><td /></tr>
           </tbody>
+          )}
         </table>
       </div>
       <p className="muted small">Each spending slip is one line. Change spending in History &amp; Export, and income in Income.

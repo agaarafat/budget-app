@@ -114,6 +114,7 @@ export function registerAccounts(app, wrap) {
     const sum = (sign) => round2(rows.reduce((s, m) => (m.amount * sign > 0 ? s + Math.abs(m.amount) : s), 0));
     res.json({
       account: accountsWithBalance(true).find((x) => x.id === a.id),
+      not_started: !!to && to < a.start_date, // the whole period is before the account's start date
       from, to, opening, broughtForward: !!from && from > a.start_date, rows, closing: balance,
       money_in: sum(1), money_out: sum(-1), before_start: all.length - counted.length,
     });

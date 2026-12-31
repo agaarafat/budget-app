@@ -177,6 +177,8 @@ check('statement: closing balance', feb31.closing, 0);
 const full = await must('GET', `/accounts/${visa.id}/statement`);
 check('statement: a slip is one line (slip, payment, refund)', full.rows.length, 3);
 check('statement: earlier entries are counted apart', (await must('GET', `/accounts/${chk.id}/statement`)).before_start, 1);
+check('statement: a period before the start date is marked', (await must('GET', `/accounts/${chk.id}/statement?from=2030-12-01&to=2030-12-31`)).not_started ? 1 : 0, 1);
+check('statement: a period with the start date is not', (await must('GET', `/accounts/${chk.id}/statement?from=2030-12-01&to=2031-01-01`)).not_started ? 1 : 0, 0);
 await must('PUT', `/entries/${paid.id}`, { account_id: chk.id });
 bal = await balances();
 check('moving an entry to another account updates both', bal[visa.id] - bal[chk.id], 114.98 - (2700.55 - 114.98));

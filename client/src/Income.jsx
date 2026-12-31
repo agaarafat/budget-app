@@ -64,7 +64,7 @@ export default function Income({ active = true, config = {} }) {
           </tbody>
           <tfoot><tr>
             <td colSpan={2}><button className="ghost" onClick={() => setRows((rs) => [...rs, blank()])}>+ Add row</button></td>
-            <td className="num grand">{money(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0))}</td><td colSpan={3} />
+            <td className="num grand">{money(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0))}</td><td colSpan={accounts.length ? 3 : 2} />
           </tr></tfoot>
         </table>
         <datalist id="income-sources">{sources.map((s) => <option key={s} value={s} />)}</datalist>
