@@ -13,6 +13,12 @@ if %errorlevel%==0 (
   goto :eof
 )
 
+rem Optional: back up the data first if a budget-data folder sits next to this one (see README).
+if exist "data\budget.db" if exist "..\budget-data\backup.bat" (
+  echo Backing up your data...
+  call "..\budget-data\backup.bat" auto
+)
+
 echo Installing / updating dependencies...
 call npm install --no-audit --no-fund || goto :err
 
