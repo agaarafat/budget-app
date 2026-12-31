@@ -36,7 +36,7 @@ Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the ap
 | **Savings** | Create goals with a target and an optional date, then add or withdraw money. With a date, the app shows how much to save each month. |
 | **Budgets** | Choose the items you plan to buy, with a quantity and price per month or per year. Totals update as you type, and changes save automatically. |
 | **Shopping List** | View the monthly, yearly or full list with estimated costs. Tick items as you shop, print the list, and send bought items to the Spending form. |
-| **History & Export** | Filter spending by date, period and category, edit or delete entries, and export the filtered range to Excel. |
+| **History & Export** | See spending as slips: everything you saved together is one slip that you can expand or collapse. **Display full list** shows every entry instead. Filter by date, period and category, edit or delete entries, and export the filtered range to Excel. |
 | **Items & Categories** | Add, rename or remove categories and items, set default quantities, units and prices, and add units. |
 
 ### Screenshots
