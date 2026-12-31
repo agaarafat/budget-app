@@ -2,6 +2,10 @@
 cd /d "%~dp0"
 title Household Budget
 
+rem start.bat        gets the latest version of main, then starts the app
+rem start.bat here   starts the code as it is now, on any branch
+if /i "%~1"=="updated" goto :run
+
 rem Stop if another copy (for example the old version) is already using port 3001.
 netstat -ano | findstr /r /c:":3001 .*LISTENING" >nul
 if %errorlevel%==0 (
@@ -19,6 +23,17 @@ if exist "data\budget.db" if exist "..\budget-data\backup.bat" (
   call "..\budget-data\backup.bat" auto
 )
 
+if /i "%~1"=="here" goto :run
+
+rem The update can replace this file. Windows reads a whole ( ) block before running it,
+rem so it is safe to update here and then continue in the new file.
+(
+  echo Getting the latest version...
+  node scripts\update.mjs
+  "%~f0" updated
+)
+
+:run
 echo Installing / updating dependencies...
 call npm install --no-audit --no-fund || goto :err
 

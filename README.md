@@ -24,7 +24,7 @@ npm start
 
 Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the app.
 
-**Windows:** after downloading the project, you can double-click `start.bat` instead. It installs what is needed, starts the app and opens your browser. If the page does not load at first, wait for the build to finish and refresh.
+**Windows:** after downloading the project, you can double-click `start.bat` instead. It gets the latest version of `main`, installs what is needed, starts the app and opens your browser. Without internet, or if you have unfinished code changes, it starts the version you have. To start the code as it is, on any branch, run `start.bat here`. If the page does not load at first, wait for the build to finish and refresh.
 
 ## Features
 
@@ -144,6 +144,8 @@ client/src/    React interface, with one file per tab
 docs/screenshots/ images used in this README
 shared/
   tax.js       GST/QST rates and totals, used by the server and the interface
+scripts/
+  update.mjs   gets the latest version of main, used by start.bat
 checks/
   verify.mjs   automated checks of calculations and validation
 ```
