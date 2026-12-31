@@ -7,21 +7,27 @@ import { api, money, money0, MONTHS, C } from './api.js';
 const now = new Date();
 
 export default function Dashboard({ goTo }) {
-  const [view, setView] = useState('month');
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  // What is chosen in the filter. The page itself follows the loaded data (see below).
+  const [pickedView, setView] = useState('month');
+  const [pickedYear, setYear] = useState(now.getFullYear());
+  const [pickedMonth, setMonth] = useState(now.getMonth() + 1);
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.dashboard({ year, month: view === 'month' ? month : '' })
-      .then((x) => { setD(x); setError(''); })
-      .catch((e) => setError(e.message));
-  }, [view, year, month]);
+    let current = true; // ignore an answer that arrives after the filter changed again
+    api.dashboard({ year: pickedYear, month: pickedView === 'month' ? pickedMonth : '' })
+      .then((x) => { if (current) { setD(x); setError(''); } })
+      .catch((e) => { if (current) setError(e.message); });
+    return () => { current = false; };
+  }, [pickedView, pickedYear, pickedMonth]);
 
   if (error) return <div className="banner error">{error}</div>;
   if (!d) return <div className="card muted">Loading…</div>;
 
+  // Until new numbers arrive the old ones stay on screen, so labels and layout must match those.
+  const { year, month } = d;
+  const view = month ? 'month' : 'year';
   const label = view === 'month' ? `${MONTHS[month - 1]} ${year}` : String(year);
   const prevLabel = view === 'month' ? (month === 1 ? `Dec ${year - 1}` : MONTHS[month - 2]) : String(year - 1);
   const t = d.totals;
@@ -34,17 +40,17 @@ export default function Dashboard({ goTo }) {
     <div className="dash">
       <div className="card toolbar dash-filters">
         <div className="seg">
-          <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Monthly</button>
-          <button className={view === 'year' ? 'on' : ''} onClick={() => setView('year')}>Yearly</button>
+          <button className={pickedView === 'month' ? 'on' : ''} onClick={() => setView('month')}>Monthly</button>
+          <button className={pickedView === 'year' ? 'on' : ''} onClick={() => setView('year')}>Yearly</button>
         </div>
         <label>Year
-          <select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            {[...new Set([...d.years, year])].sort((a, b) => b - a).map((y) => <option key={y}>{y}</option>)}
+          <select value={pickedYear} onChange={(e) => setYear(Number(e.target.value))}>
+            {[...new Set([...d.years, pickedYear])].sort((a, b) => b - a).map((y) => <option key={y}>{y}</option>)}
           </select>
         </label>
-        {view === 'month' && (
+        {pickedView === 'month' && (
           <label>Month
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+            <select value={pickedMonth} onChange={(e) => setMonth(Number(e.target.value))}>
               {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
             </select>
           </label>
