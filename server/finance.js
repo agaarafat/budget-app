@@ -1,6 +1,6 @@
 // Budgets, income, savings goals and the dashboard.
 import { configDb, budgetDb } from './db.js';
-import { requireAccount, changeAccount, accountNames } from './accounts.js';
+import { requireAccount, changeAccount, accountNames, keepFunded } from './accounts.js';
 
 const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 const clean = (s) => String(s ?? '').trim();
@@ -180,14 +180,15 @@ export function registerFinance(app, wrap, { upsertItem }) {
     if (!cur) throw bad('Income row not found.');
     const n = { ...cur, ...req.body };
     if (!isDate(n.income_date) || !clean(n.source) || !(Number(n.amount) > 0)) throw bad('Date, source and a positive amount are required.');
-    budgetDb.prepare('UPDATE income SET income_date=?, source=?, amount=?, note=?, account_id=? WHERE id=?')
-      .run(n.income_date, clean(n.source), round2(n.amount), clean(n.note) || null, changeAccount(n.account_id, cur.account_id), cur.id);
+    const account = changeAccount(n.account_id, cur.account_id);
+    keepFunded(budgetDb, () => budgetDb.prepare('UPDATE income SET income_date=?, source=?, amount=?, note=?, account_id=? WHERE id=?')
+      .run(n.income_date, clean(n.source), round2(n.amount), clean(n.note) || null, account, cur.id));
     configDb.prepare('INSERT OR IGNORE INTO income_sources (name) VALUES (?)').run(clean(n.source));
     res.json(budgetDb.prepare('SELECT * FROM income WHERE id = ?').get(cur.id));
   }));
 
   app.delete('/api/income/:id', wrap((req, res) => {
-    budgetDb.prepare('DELETE FROM income WHERE id = ?').run(req.params.id);
+    keepFunded(budgetDb, () => budgetDb.prepare('DELETE FROM income WHERE id = ?').run(req.params.id));
     res.json({ ok: true });
   }));
 
