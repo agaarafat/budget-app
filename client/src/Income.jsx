@@ -35,6 +35,11 @@ export default function Income({ active = true, config = {} }) {
     catch (e) { setMsg({ type: 'error', text: e.message }); }
   };
 
+  const remove = async (id) => {
+    if (!confirm('Delete this income row?')) return;
+    try { await api.deleteIncome(id); setMsg(null); load(); } catch (e) { setMsg({ type: 'error', text: e.message }); }
+  };
+
   const total = list.reduce((s, r) => s + r.amount, 0);
   const bySource = useMemo(() => {
     const m = {};
@@ -100,7 +105,7 @@ export default function Income({ active = true, config = {} }) {
                 <td>{r.income_date}</td><td>{r.source}</td><td className="num total">{money(r.amount)}</td><td>{r.account_name}</td><td className="muted">{r.note}</td>
                 <td className="nowrap">
                   <button className="icon" title="Edit" onClick={() => setEdit({ ...r })}>✎</button>
-                  <button className="icon" title="Delete" onClick={async () => { if (confirm('Delete this income row?')) { await api.deleteIncome(r.id); load(); } }}>✕</button>
+                  <button className="icon" title="Delete" onClick={() => remove(r.id)}>✕</button>
                 </td>
               </tr>
             ))}

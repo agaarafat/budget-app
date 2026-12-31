@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
-import { registerAccounts, requireAccount, changeAccount, activeAccounts, accountNames, accountsWithBalance, listTransfers } from './accounts.js';
+import { registerAccounts, requireFunds, keepFunded, requireAccount, changeAccount, activeAccounts, accountNames, accountsWithBalance, listTransfers } from './accounts.js';
 import { entryAmounts, qtyLeft, refundFor } from '../shared/tax.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
 
@@ -178,6 +178,7 @@ app.post('/api/entries', wrap((req, res) => {
     if (!(price > 0)) throw bad(`${label}: enter the price you paid.`);
     return { r, cat, item, qty, price };
   });
+  requireFunds(account, entry_date, round2(prepared.reduce((s, p) => s + entryAmounts(p.qty, p.price, p.r.taxable).total, 0)));
 
   const created = [];
   configDb.transaction(() => {
@@ -263,7 +264,8 @@ app.put('/api/entries/:id', wrap((req, res) => {
     // The amounts of a return come from its purchase, so only the date, account and note can change.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
     if (n.entry_date < cur.purchase_date) throw bad(`The refund date cannot be before the purchase (${cur.purchase_date}).`);
-    budgetDb.prepare('UPDATE entries SET entry_date = ?, note = ?, account_id = ? WHERE id = ?').run(n.entry_date, clean(n.note) || null, account, cur.id);
+    keepFunded(budgetDb, () => budgetDb.prepare('UPDATE entries SET entry_date = ?, note = ?, account_id = ? WHERE id = ?')
+      .run(n.entry_date, clean(n.note) || null, account, cur.id));
     return res.json(getEntry(cur.id));
   }
   const qty = Number(n.quantity), price = round2(n.unit_price);
@@ -275,15 +277,15 @@ app.put('/api/entries/:id', wrap((req, res) => {
     }
     if (n.entry_date > cur.first_return) throw bad(`The purchase date cannot be after its return (${cur.first_return}).`);
   }
-  budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=?, account_id=? WHERE id=?`)
+  keepFunded(budgetDb, () => budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=?, account_id=? WHERE id=?`)
     .run(n.entry_date, n.period === 'yearly' ? 'yearly' : 'monthly', qty, clean(n.unit) || null, price,
-      n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, account, cur.id);
+      n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, account, cur.id));
   res.json(budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(cur.id));
 }));
 
 app.delete('/api/entries/:id', wrap((req, res) => {
   if (getEntry(req.params.id)?.returned_qty > 0) throw bad('This item has a return. Delete the return first.');
-  budgetDb.prepare('DELETE FROM entries WHERE id = ?').run(req.params.id);
+  keepFunded(budgetDb, () => budgetDb.prepare('DELETE FROM entries WHERE id = ?').run(req.params.id));
   res.json({ ok: true });
 }));
 

@@ -55,6 +55,29 @@ export function accountsWithBalance(all = false) {
   });
 }
 
+// ---------- Only a credit card can go below zero ----------
+const dollars = (n) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`;
+
+// Check a payment before anything is saved. Payments dated before the start date do not change the balance.
+export function requireFunds(accountId, date, amount) {
+  const a = accountsWithBalance().find((x) => x.id === accountId);
+  if (!a || a.type === 'credit' || date < a.start_date || round2(a.balance - amount) >= 0) return;
+  throw bad(`Not enough money in ${a.name}: it has ${dollars(a.balance)} and this needs ${dollars(amount)}. Only a credit card can go below zero.`);
+}
+
+// Run a change and undo it if it takes an account below zero, or further below. An account that is
+// already below zero can still be corrected.
+export function keepFunded(db, change) {
+  const limited = () => accountsWithBalance(true).filter((a) => a.type !== 'credit');
+  return db.transaction(() => {
+    const before = new Map(limited().map((a) => [a.id, a.balance]));
+    const result = change();
+    const short = limited().find((a) => a.balance < 0 && a.balance < (before.get(a.id) ?? 0));
+    if (short) throw bad(`This would leave ${short.name} at ${dollars(short.balance)}. Only a credit card can go below zero.`);
+    return result;
+  })();
+}
+
 export const listTransfers = (from, to) => {
   const names = accountNames();
   return budgetDb.prepare('SELECT * FROM transfers WHERE transfer_date >= ? AND transfer_date <= ? ORDER BY transfer_date, id')
@@ -80,8 +103,8 @@ export function registerAccounts(app, wrap) {
   app.get('/api/accounts', wrap((req, res) => res.json(accountsWithBalance(true))));
 
   app.post('/api/accounts', wrap((req, res) => {
-    const { lastInsertRowid } = configDb.prepare('INSERT INTO accounts (name, type, opening_balance, start_date) VALUES (?, ?, ?, ?)')
-      .run(...validate({ ...req.body, active: 1 }));
+    const { lastInsertRowid } = keepFunded(configDb, () => configDb.prepare('INSERT INTO accounts (name, type, opening_balance, start_date) VALUES (?, ?, ?, ?)')
+      .run(...validate({ ...req.body, active: 1 })));
     res.status(201).json(find(lastInsertRowid));
   }));
 
@@ -89,8 +112,8 @@ export function registerAccounts(app, wrap) {
     const cur = find(req.params.id);
     const n = { ...cur, ...req.body };
     n.active = n.active ? 1 : 0;
-    configDb.prepare('UPDATE accounts SET name = ?, type = ?, opening_balance = ?, start_date = ?, active = ? WHERE id = ?')
-      .run(...validate(n, cur.id), n.active, cur.id);
+    keepFunded(configDb, () => configDb.prepare('UPDATE accounts SET name = ?, type = ?, opening_balance = ?, start_date = ?, active = ? WHERE id = ?')
+      .run(...validate(n, cur.id), n.active, cur.id));
     res.json(find(cur.id));
   }));
 
@@ -130,13 +153,14 @@ export function registerAccounts(app, wrap) {
     if (from === to) throw bad('Choose two different accounts.');
     const amount = round2(req.body.amount);
     if (!(amount > 0)) throw bad('The amount must be more than 0.');
+    requireFunds(from, transfer_date, amount);
     const { lastInsertRowid } = budgetDb.prepare('INSERT INTO transfers (transfer_date, from_account_id, to_account_id, amount, note) VALUES (?, ?, ?, ?, ?)')
       .run(transfer_date, from, to, amount, clean(note) || null);
     res.status(201).json(budgetDb.prepare('SELECT * FROM transfers WHERE id = ?').get(lastInsertRowid));
   }));
 
   app.delete('/api/transfers/:id', wrap((req, res) => {
-    budgetDb.prepare('DELETE FROM transfers WHERE id = ?').run(req.params.id);
+    keepFunded(budgetDb, () => budgetDb.prepare('DELETE FROM transfers WHERE id = ?').run(req.params.id));
     res.json({ ok: true });
   }));
 }

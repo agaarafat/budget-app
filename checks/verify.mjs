@@ -193,6 +193,40 @@ check('a used account is closed, not deleted', (await must('DELETE', `/accounts/
 check('an unused account is deleted', (await must('DELETE', `/accounts/${unused.id}`)).closed ? 1 : 0, 0);
 await expectErr('spending from a closed account', 'POST', '/entries', { entry_date: '2031-01-10', account_id: visa.id, rows: [taxRow(1, 1, false)] });
 
+// ---- only a credit card can go below zero ----
+const wallet = await acct('Test Wallet', 'cash', 100), bank = await acct('Test Bank', 'savings', 0), card = await acct('Test Card', 'credit', 0);
+const pay = (account_id, p, extra = {}, d = '2031-03-01') => ({ entry_date: d, period: 'monthly', account_id, rows: [{ ...taxRow(1, p, false), ...extra }] });
+const itemCount = async () => (await must('GET', '/config')).items.length;
+const countBefore = await itemCount();
+await expectErr('spending more than the account has', 'POST', '/entries', pay(wallet.id, 100.01, { item_id: 'other', new_item_name: 'Test Overdraft Item' }));
+check('a refused slip adds no new item', await itemCount(), countBefore);
+await expectErr('tax taking the account below zero', 'POST', '/entries', pay(wallet.id, 90, { taxable: true }));
+await expectErr('a slip whose rows add up to too much', 'POST', '/entries', { ...pay(wallet.id, 60), rows: [taxRow(1, 60, false), taxRow(1, 60, false)] });
+check('refused spending changes nothing', (await balances())[wallet.id], 100);
+await must('POST', '/entries', pay(wallet.id, 100));
+check('an account can be spent down to exactly 0', (await balances())[wallet.id], 0);
+await must('POST', '/entries', pay(card.id, 500));
+check('a credit card can go below zero', (await balances())[card.id], -500);
+await must('POST', '/entries', pay(wallet.id, 40, {}, '2030-12-01'));
+check('spending before the start date is allowed', (await balances())[wallet.id], 0);
+const [spent100] = (await must('GET', '/entries?from=2031-03-01&to=2031-03-01')).filter((e) => e.account_id === wallet.id);
+const [onCard] = (await must('GET', '/entries?from=2031-03-01&to=2031-03-01')).filter((e) => e.account_id === card.id);
+await expectErr('raising a price above what the account has', 'PUT', `/entries/${spent100.id}`, { unit_price: 101 });
+await expectErr('moving card spending to an account without the money', 'PUT', `/entries/${onCard.id}`, { account_id: wallet.id });
+await expectErr('transferring more than the account has', 'POST', '/transfers', { transfer_date: '2031-03-02', from_account_id: wallet.id, to_account_id: bank.id, amount: 1 });
+await must('POST', '/income', { rows: [{ income_date: '2031-03-03', source: 'Salary', amount: 50, account_id: bank.id }] });
+const moved = await must('POST', '/transfers', { transfer_date: '2031-03-04', from_account_id: bank.id, to_account_id: wallet.id, amount: 50 });
+const pay50 = (await must('GET', '/income?from=2031-03-03&to=2031-03-03'))[0];
+await expectErr('deleting income that was already used', 'DELETE', `/income/${pay50.id}`);
+await expectErr('lowering income that was already used', 'PUT', `/income/${pay50.id}`, { amount: 49 });
+await must('POST', '/entries', pay(wallet.id, 50, {}, '2031-03-05'));
+await expectErr('deleting a transfer whose money was spent', 'DELETE', `/transfers/${moved.id}`);
+await expectErr('lowering the starting amount too far', 'PUT', `/accounts/${wallet.id}`, { opening_balance: 99 });
+await expectErr('turning a card with money owed into a cash account', 'PUT', `/accounts/${card.id}`, { type: 'cash' });
+await expectErr('a new cash account below zero', 'POST', '/accounts', { name: 'Test Minus', type: 'cash', opening_balance: -5, start_date: '2031-01-01' });
+bal = await balances();
+check('refused changes leave every balance as it was', bal[wallet.id] + bal[bank.id] + bal[card.id], -500);
+
 console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
 process.exit(fails ? 1 : 0);
