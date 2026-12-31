@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { GST_RATE, QST_RATE, entryAmounts } from '../shared/tax.js';
 
 const MONEY = '"$"#,##0.00';
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } };
@@ -43,20 +44,32 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     { header: 'Note', key: 'note', width: 30 },
     { header: 'In budget', key: 'in_budget', width: 11 },
     { header: 'Current category', key: 'current_category', width: 24 }, // after renames; the summaries group by this
+    { header: 'GST/QST applied', key: 'taxed', width: 17 },
+    { header: 'GST', key: 'gst', width: 11 },
+    { header: 'QST', key: 'qst', width: 11 },
   ];
   entries.forEach((e, i) => {
     const r = i + 2;
-    ws.addRow({ ...e, total: { formula: `ROUND(E${r}*G${r},2)`, result: e.total } });
+    const a = entryAmounts(e.quantity, e.unit_price, e.taxable);
+    const tax = (rate) => `IF(L${r}="Yes",ROUND(ROUND(E${r}*G${r},2)*${rate},2),0)`;
+    ws.addRow({ ...e, taxed: e.taxable ? 'Yes' : 'No',
+      gst: { formula: tax(GST_RATE), result: a.gst },
+      qst: { formula: tax(QST_RATE), result: a.qst },
+      total: { formula: `ROUND(E${r}*G${r},2)+M${r}+N${r}`, result: e.total } });
   });
   const last = entries.length + 1;
-  const totalRow = ws.addRow({ item_name: 'GRAND TOTAL',
+  const taxSum = (col, k) => ({ formula: `SUM(${col}2:${col}${Math.max(last, 2)})`,
+    result: entries.reduce((s, e) => s + entryAmounts(e.quantity, e.unit_price, e.taxable)[k], 0) });
+  const totalRow = ws.addRow({ item_name: 'GRAND TOTAL', gst: taxSum('M', 'gst'), qst: taxSum('N', 'qst'),
     total: { formula: `SUM(H2:H${Math.max(last, 2)})`, result: entries.reduce((s, e) => s + e.total, 0) } });
   totalRow.font = { bold: true };
   totalRow.fill = TOTAL_FILL;
   ws.getColumn('unit_price').numFmt = MONEY;
   ws.getColumn('total').numFmt = MONEY;
+  ws.getColumn('gst').numFmt = MONEY;
+  ws.getColumn('qst').numFmt = MONEY;
   styleHeader(ws);
-  ws.autoFilter = { from: 'A1', to: `K${Math.max(last, 1)}` };
+  ws.autoFilter = { from: 'A1', to: `N${Math.max(last, 1)}` };
 
   // ---- Sheet 2: Summary by category (SUMIF against Entries) ----
   const sum = wb.addWorksheet('By Category');

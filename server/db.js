@@ -170,6 +170,11 @@ budgetDb.exec(`
   CREATE INDEX IF NOT EXISTS ix_contrib_date ON contributions(contrib_date);
 `);
 
+// 1 = GST/QST applies. The entry's total includes the tax; unit_price stays before tax.
+if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'taxable')) {
+  budgetDb.exec('ALTER TABLE entries ADD COLUMN taxable INTEGER NOT NULL DEFAULT 0');
+}
+
 // Entries saved together share a slip_id (the id of the first entry in that save).
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'slip_id')) {
   budgetDb.exec('ALTER TABLE entries ADD COLUMN slip_id INTEGER');

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
+import { entryAmounts } from '../shared/tax.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -143,8 +144,8 @@ app.post('/api/entries', wrap((req, res) => {
   const getItem = configDb.prepare('SELECT * FROM items WHERE id = ?');
   const addUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, total, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   // Validate + resolve everything before writing anything.
   const prepared = rows.map((r, i) => {
@@ -198,7 +199,8 @@ app.post('/api/entries', wrap((req, res) => {
   budgetDb.transaction(() => {
     for (const p of prepared) {
       const { lastInsertRowid } = ins.run(entry_date, period, p.cat.id, p.cat.name, p.item.id, p.item.name,
-        p.qty, clean(p.r.unit) || null, round2(p.price), round2(p.qty * p.price), clean(p.r.note) || null);
+        p.qty, clean(p.r.unit) || null, round2(p.price), p.r.taxable ? 1 : 0,
+        entryAmounts(p.qty, p.price, p.r.taxable).total, clean(p.r.note) || null);
       ids.push(lastInsertRowid);
     }
     // Everything saved together is one slip.
@@ -215,9 +217,9 @@ app.put('/api/entries/:id', wrap((req, res) => {
   const qty = Number(n.quantity), price = round2(n.unit_price);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
   if (!(qty > 0) || !(Number(n.unit_price) > 0)) throw bad('Quantity and price must be more than 0.');
-  budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, total=?, note=? WHERE id=?`)
+  budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=? WHERE id=?`)
     .run(n.entry_date, n.period === 'yearly' ? 'yearly' : 'monthly', qty, clean(n.unit) || null, price,
-      round2(qty * price), clean(n.note) || null, cur.id);
+      n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, cur.id);
   res.json(budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(cur.id));
 }));
 

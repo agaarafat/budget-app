@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
+import { entryAmounts } from '../../shared/tax.js';
 let seq = 0;
-const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', note: '' });
+const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', taxable: false, note: '' });
 
 export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed }) {
   const [date, setDate] = useState(today());
@@ -69,8 +70,9 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
     setPeriod(freq);
   };
 
-  const rowTotal = (r) => round2((Number(r.quantity) || 0) * round2(r.unit_price));
-  const grand = round2(rows.reduce((s, r) => s + rowTotal(r), 0));
+  const amounts = (r) => entryAmounts(r.quantity, r.unit_price, r.taxable);
+  const sum = (k) => round2(rows.reduce((s, r) => s + amounts(r)[k], 0));
+  const grand = sum('total');
 
   const save = async () => {
     setMsg(null);
@@ -110,7 +112,7 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
           <thead>
             <tr>
               <th>#</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Price / unit</th><th className="num">Total</th><th>Note</th><th />
+              <th className="num">Price / unit</th><th title="GST 5% + QST 9.975%, added to the total">GST/QST</th><th className="num">Total</th><th>Note</th><th />
             </tr>
           </thead>
           <tbody>
@@ -152,7 +154,12 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
                 </td>
                 <td><input className="num" type="number" min="0" step="0.01" value={r.unit_price} placeholder="0.00"
                   onChange={(e) => update(r.key, { unit_price: e.target.value })} /></td>
-                <td className="num total">{money(rowTotal(r))}</td>
+                <td className="tax">
+                  <input type="checkbox" checked={r.taxable} aria-label={`GST/QST applies to row ${i + 1}`}
+                    title="GST/QST applies to this item" onChange={(e) => update(r.key, { taxable: e.target.checked })} />
+                  {r.taxable && <span className="muted">+{money(amounts(r).tax)}</span>}
+                </td>
+                <td className="num total">{money(amounts(r).total)}</td>
                 <td><input value={r.note} placeholder="optional" onChange={(e) => update(r.key, { note: e.target.value })} /></td>
                 <td>
                   <button className="icon" title="Remove row"
@@ -162,8 +169,15 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
             ))}
           </tbody>
           <tfoot>
+            {rows.some((r) => r.taxable) && (
+              <tr>
+                <td colSpan={10} className="muted tax-sum">
+                  Before tax {money(sum('subtotal'))} · GST (5%) {money(sum('gst'))} · QST (9.975%) {money(sum('qst'))}
+                </td>
+              </tr>
+            )}
             <tr>
-              <td colSpan={6}><button className="ghost" onClick={() => setRows((rs) => [...rs, blankRow()])}>+ Add row</button></td>
+              <td colSpan={7}><button className="ghost" onClick={() => setRows((rs) => [...rs, blankRow()])}>+ Add row</button></td>
               <td className="num grand">{money(grand)}</td>
               <td colSpan={2} />
             </tr>

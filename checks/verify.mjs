@@ -111,6 +111,20 @@ check('first slip holds its 3 entries', slipRows.filter((r) => r.slip_id === sli
 const fishOnly = await must('GET', '/entries?from=2028-01-01&to=2028-01-31&category=Fish');
 check('filtered slip still reports its full size', fishOnly[0].slip_items, 3);
 
+// ---- GST/QST: 5% + 9.975%, each rounded to the cent ----
+const taxRow = (q, p, taxable) => ({ category_id: item('Toys').category_id, item_id: item('Toys').id, quantity: q, unit: 'year', unit_price: p, taxable });
+await must('POST', '/entries', { entry_date: '2029-01-05', period: 'monthly', rows: [taxRow(10, 100, true), taxRow(10, 100, false), taxRow(1, 20, true), taxRow(3, 0.1, true)] });
+const taxed = await must('GET', '/entries?from=2029-01-01&to=2029-01-31');
+check('10 x 100 with GST/QST', taxed[0].total, 1149.75);
+check('10 x 100 without GST/QST', taxed[1].total, 1000);
+check('exact half cent of QST rounds up (20 + 1.00 + 2.00)', taxed[2].total, 23);
+check('small amount (0.30 + 0.02 + 0.03)', taxed[3].total, 0.35);
+check('dashboard spending includes the tax', (await must('GET', '/dashboard?year=2029&month=1')).totals.spent, 2173.1);
+check('last price paid stays before tax', (await must('GET', '/config')).items.find((x) => x.name === 'Toys').default_price, 0.1);
+check('editing price keeps the tax', (await must('PUT', `/entries/${taxed[0].id}`, { unit_price: 200 })).total, 2299.5);
+check('unticking removes the tax', (await must('PUT', `/entries/${taxed[0].id}`, { taxable: false })).total, 2000);
+check('ticking adds the tax', (await must('PUT', `/entries/${taxed[0].id}`, { taxable: true, unit_price: 100 })).total, 1149.75);
+
 console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
 process.exit(fails ? 1 : 0);
