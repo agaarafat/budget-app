@@ -43,7 +43,7 @@ export default function History({ config }) {
       const dates = list.map((r) => r.entry_date).sort();
       const [first, last] = [dates[0], dates[dates.length - 1]];
       return {
-        id, list, size: list[0].slip_items,
+        id, list, size: list[0].slip_items, isReturn: !!list[0].return_of,
         date: first === last ? first : `${first} to ${last}`,
         period: list.every((r) => r.period === list[0].period) ? list[0].period : 'mixed',
         names: list.slice(0, 4).map((r) => r.item_name).join(', ') + (list.length > 4 ? `, +${list.length - 4} more` : ''),
@@ -55,33 +55,38 @@ export default function History({ config }) {
 
   const remove = async (id) => {
     if (!confirm('Delete this entry?')) return;
-    await api.deleteEntry(id); load();
+    try { await api.deleteEntry(id); load(); } catch (e) { setError(e.message); }
   };
   const saveEdit = async () => {
     try { await api.updateEntry(editing.id, editing); setEditing(null); load(); }
     catch (e) { setError(e.message); }
   };
 
+  // The amounts of a return, or of a purchase with a return, stay as they are.
+  const locked = (r) => !!r.return_of || r.returned_qty > 0;
+  const tag = (r) => (r.return_of ? <span className="outside-tag" title={`Bought ${r.purchase_date}`}>return</span>
+    : r.returned_qty > 0 && <span className="outside-tag">{r.returned_qty >= r.quantity ? 'returned' : `${r.returned_qty} returned`}</span>);
+
   // One entry row, used by the full list and inside an expanded slip.
   const entryRow = (r, cls = '') => (editing?.id === r.id ? (
     <tr key={r.id} className={`editing ${cls}`}>
       <td><input type="date" value={editing.entry_date} onChange={(e) => setEditing({ ...editing, entry_date: e.target.value })} /></td>
-      <td><select value={editing.period} onChange={(e) => setEditing({ ...editing, period: e.target.value })}>
+      <td><select value={editing.period} disabled={!!r.return_of} onChange={(e) => setEditing({ ...editing, period: e.target.value })}>
         <option value="monthly">monthly</option><option value="yearly">yearly</option></select></td>
-      <td>{r.category_name}</td><td>{r.item_name}</td>
-      <td><input className="num" type="number" step="any" value={editing.quantity} onChange={(e) => setEditing({ ...editing, quantity: e.target.value })} /></td>
-      <td><input className="unit" list="units-h" value={editing.unit || ''} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} /></td>
-      <td><input className="num" type="number" step="0.01" value={editing.unit_price} onChange={(e) => setEditing({ ...editing, unit_price: e.target.value })} /></td>
-      <td className="tax"><input type="checkbox" checked={!!editing.taxable} aria-label="GST/QST applies" title="GST/QST applies to this item"
+      <td>{r.category_name}</td><td>{r.item_name} {tag(r)}</td>
+      <td><input className="num" type="number" step="any" disabled={locked(r)} value={editing.quantity} onChange={(e) => setEditing({ ...editing, quantity: e.target.value })} /></td>
+      <td><input className="unit" list="units-h" disabled={!!r.return_of} value={editing.unit || ''} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} /></td>
+      <td><input className="num" type="number" step="0.01" disabled={locked(r)} value={editing.unit_price} onChange={(e) => setEditing({ ...editing, unit_price: e.target.value })} /></td>
+      <td className="tax"><input type="checkbox" disabled={locked(r)} checked={!!editing.taxable} aria-label="GST/QST applies" title="GST/QST applies to this item"
         onChange={(e) => setEditing({ ...editing, taxable: e.target.checked })} /></td>
-      <td className="num">{money(entryAmounts(editing.quantity, editing.unit_price, editing.taxable).total)}</td>
+      <td className="num">{money(locked(r) ? r.total : entryAmounts(editing.quantity, editing.unit_price, editing.taxable).total)}</td>
       <td><input value={editing.note || ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} /></td>
       <td className="nowrap"><button className="icon" onClick={saveEdit} title="Save">✓</button>
         <button className="icon" onClick={() => setEditing(null)} title="Cancel">↺</button></td>
     </tr>
   ) : (
     <tr key={r.id} className={cls}>
-      <td>{r.entry_date}</td><td>{r.period}</td><td>{r.category_name}</td><td>{r.item_name}</td>
+      <td>{r.entry_date}</td><td>{r.period}</td><td>{r.category_name}</td><td>{r.item_name} {tag(r)}</td>
       <td className="num">{r.quantity}</td><td>{r.unit}</td>
       <td className="num">{money(r.unit_price)}</td>
       <td className="num">{r.taxable ? money(entryAmounts(r.quantity, r.unit_price, true).tax) : <span className="muted">–</span>}</td>
@@ -126,7 +131,7 @@ export default function History({ config }) {
           {byCat.map(([c, v]) => (
             <div key={c} className="catbar">
               <span>{c}</span>
-              <div className="bar"><div style={{ width: `${total ? (v / total) * 100 : 0}%` }} /></div>
+              <div className="bar"><div style={{ width: `${total > 0 ? Math.max(0, Math.min(100, (v / total) * 100)) : 0}%` }} /></div>
               <span className="num">{money(v)}</span>
             </div>
           ))}
@@ -147,7 +152,7 @@ export default function History({ config }) {
                   <td><button aria-expanded={!!open[s.id]} title={open[s.id] ? 'Collapse slip' : 'Expand slip'}>
                     <span className="arrow">{open[s.id] ? '▾' : '▸'}</span>{s.date}</button></td>
                   <td>{s.period}</td>
-                  <td colSpan={6}><strong>{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
+                  <td colSpan={6}><strong>{s.isReturn && 'Return: '}{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
                     <span className="muted"> · {s.names}</span></td>
                   <td className="num total">{money(s.total)}</td>
                   <td colSpan={2} />

@@ -31,7 +31,7 @@ Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the ap
 | Tab | What you can do |
 |---|---|
 | **Dashboard** | Switch between monthly and yearly views of income, spending, savings, money left over and the budget gap. Compare budget and spending by month, category and item. Every chart can be shown as a table. |
-| **Spending** | Record purchases by category, item, quantity, unit and price. Load the whole monthly or yearly list at once, or add new items and categories as you type. Items not in your budget are marked. Tick **GST/QST** on taxable items to add the tax to their total. |
+| **Spending** | Record purchases by category, item, quantity, unit and price. Load the whole monthly or yearly list at once, or add new items and categories as you type. Items not in your budget are marked. Tick **GST/QST** on taxable items to add the tax to their total. Under the form, **Return an item** records a refund: choose the slip, then how many you returned. |
 | **Income** | Record income from any source. New sources are remembered. Filter by date, edit and delete. |
 | **Savings** | Create goals with a target and an optional date, then add or withdraw money. With a date, the app shows how much to save each month. |
 | **Budgets** | Choose the items you plan to buy, with a quantity and price per month or per year. Totals update as you type, and changes save automatically. |
@@ -71,6 +71,7 @@ A new install comes with common household items and suggested quantities, but no
 - **Budget gap** = budget − all spending, including items outside your budget.
 - **Monthly and yearly items:** a monthly item counts 12 times in the yearly budget. A yearly item counts as 1/12 in the monthly budget, so paying a yearly bill can make that month look over budget. The full-year gap evens it out.
 - **GST/QST:** when ticked, the total is the price before tax plus GST (5%) and QST (9.975%), each rounded to the cent. For example, 10 × $100 comes to $1,149.75. The dashboard, history and Excel export use totals with tax. Item and budget prices are used as you type them, with no tax added.
+- **Returns:** the refund is worked out from the price paid, including GST/QST if it was charged, and lowers your spending on the refund date, not the purchase date. A month with more refunds than purchases can show negative spending. To change the quantity, price or tax of an item with a return, or to delete it, delete the return first in History.
 - **Outside the budget:** spending on any item that is not in your budget plan. An item you remove from the item list also counts as outside the budget.
 - **Last price paid:** this becomes the item's default price when you buy it in its usual unit. The forms and shopping list use it right away.
 - **Using savings:** when you pay for something you saved for, record the spending *and* a withdrawal from the goal. Otherwise the money is counted twice.
@@ -84,7 +85,7 @@ The workbook has nine sheets, with live formulas for the main totals:
 | Sheet | Contents |
 |---|---|
 | **Summary** | Income, spending, savings, money left over and budget gap |
-| **Entries** | Each purchase with its GST and QST, whether it is in the budget, and its current category |
+| **Entries** | Each purchase and return with its GST and QST, whether it is in the budget, and its current category |
 | **By Category** / **By Month** | Spending totals |
 | **Item List** | Items with their default quantities, units and prices |
 | **Income** / **Savings** | Income, savings activity and goals |

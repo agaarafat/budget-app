@@ -275,7 +275,7 @@ export function registerFinance(app, wrap, { upsertItem }) {
         budgetedByItem[r.item_id] = (budgetedByItem[r.item_id] || 0) + r.s;
         const k = catOfItem[r.item_id];
         budgetedByCat[k] = (budgetedByCat[k] || 0) + r.s;
-      } else if (r.s > 0) {
+      } else if (round2(r.s) !== 0) { // below zero when a refund is larger than the spending
         outsideByItem.push({ item_name: r.item_name, category_name: r.category_name, total: round2(r.s) });
       }
     }
@@ -321,7 +321,7 @@ export function registerFinance(app, wrap, { upsertItem }) {
     const outsideSpent = round2(outsideByItem.reduce((s, r) => s + r.total, 0));
 
     const topItems = budgetDb.prepare(`SELECT item_name, category_name, SUM(total) AS total, COUNT(*) AS n
-      FROM entries WHERE entry_date BETWEEN ? AND ? GROUP BY item_name, category_name ORDER BY total DESC LIMIT 8`).all(from, to)
+      FROM entries WHERE entry_date BETWEEN ? AND ? GROUP BY item_name, category_name HAVING SUM(total) > 0.004 ORDER BY total DESC LIMIT 8`).all(from, to)
       .map((r) => ({ ...r, total: round2(r.total) }));
 
     const incomeBySource = budgetDb.prepare(`SELECT source, SUM(amount) AS total FROM income
@@ -340,7 +340,7 @@ export function registerFinance(app, wrap, { upsertItem }) {
       totals: { ...scope, budget: budgetTotal, budgetedSpent, outsideSpent,
         savingsRate: scope.income > 0 ? round2((scope.saved / scope.income) * 100) : null },
       previous: prev,
-      gaps, months, categories, budgetItems: items, outsideItems: outsideByItem.slice(0, 10),
+      gaps, months, categories, budgetItems: items, outsideItems: outsideByItem.filter((r) => r.total > 0).slice(0, 10),
       topItems, incomeBySource, goals: goalsWithProgress(),
     });
   }));

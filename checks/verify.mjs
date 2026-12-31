@@ -125,6 +125,33 @@ check('editing price keeps the tax', (await must('PUT', `/entries/${taxed[0].id}
 check('unticking removes the tax', (await must('PUT', `/entries/${taxed[0].id}`, { taxable: false })).total, 2000);
 check('ticking adds the tax', (await must('PUT', `/entries/${taxed[0].id}`, { taxable: true, unit_price: 100 })).total, 1149.75);
 
+// ---- returns: money back on the refund date, linked to the purchase ----
+const buy = async (d, rows) => { await must('POST', '/entries', { entry_date: d, period: 'monthly', rows }); return must('GET', `/entries?from=${d}&to=${d}`); };
+const spentIn = async (y, m) => (await must('GET', `/dashboard?year=${y}&month=${m}`)).totals;
+const give = (e, quantity, d) => ({ return_date: d, slip_id: e.slip_id, rows: [{ entry_id: e.id, quantity }] });
+const [b1, b2] = await buy('2030-01-10', [taxRow(10, 100, true), taxRow(3, 0.1, true)]);
+check('refund of 4 of 10 x 100 with tax', (await must('POST', '/returns', give(b1, 4, '2030-02-05'))).refund, 459.9);
+check('purchase month is unchanged', (await spentIn(2030, 1)).spent, 1150.1);
+const feb30 = await spentIn(2030, 2);
+check('refund month goes down', feb30.spent, -459.9);
+check('refund month: budgeted + outside = spent', feb30.budgetedSpent + feb30.outsideSpent, feb30.spent);
+await expectErr('returning more than is left', 'POST', '/returns', give(b1, 7, '2030-02-06'));
+await expectErr('a refund before the purchase', 'POST', '/returns', give(b1, 1, '2030-01-09'));
+await expectErr('an item from another slip', 'POST', '/returns', { ...give(b1, 1, '2030-02-06'), slip_id: -1 });
+await expectErr('the same item twice', 'POST', '/returns', { ...give(b1, 1, '2030-02-06'), rows: [{ entry_id: b1.id, quantity: 4 }, { entry_id: b1.id, quantity: 4 }] });
+await expectErr('a return of 0', 'POST', '/returns', give(b1, 0, '2030-02-06'));
+await expectErr('changing the price of a returned purchase', 'PUT', `/entries/${b1.id}`, { unit_price: 50 });
+await expectErr('deleting a returned purchase', 'DELETE', `/entries/${b1.id}`);
+check('returning the rest gives back exactly the rest', (await must('POST', '/returns', give(b1, 6, '2030-02-07'))).refund, 1149.75 - 459.9);
+let back = 0; for (let i = 0; i < 3; i++) back += (await must('POST', '/returns', give(b2, 1, '2030-02-08'))).refund;
+check('three single returns add up to what was paid', back, 0.35);
+check('everything returned: the year nets to 0', (await must('GET', '/dashboard?year=2030')).totals.spent, 0);
+const ret = (await must('GET', '/entries?from=2030-02-05&to=2030-02-05'))[0];
+await expectErr('returning a return', 'POST', '/returns', give(ret, 1, '2030-02-09'));
+check('editing a return keeps its amount', (await must('PUT', `/entries/${ret.id}`, { note: 'store credit', quantity: 9 })).total, -459.9);
+await must('DELETE', `/entries/${ret.id}`);
+check('deleting a return makes the items returnable again', 10 - (await must('GET', '/entries?from=2030-01-10&to=2030-01-10'))[0].returned_qty, 4);
+
 console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
 process.exit(fails ? 1 : 0);

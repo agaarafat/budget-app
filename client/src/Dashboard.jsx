@@ -261,7 +261,7 @@ function BudgetBars({ cats, goTo }) {
             <span className="b-name">{c.name}</span>
             <div className="b-track">
               {c.budget != null && <div className="b-budget" style={{ width: `${(c.budget / max) * 100}%` }} />}
-              <div className="b-spent" style={{ width: `${(c.spent / max) * 100}%`, background: over ? C.critical : C.spent }} />
+              <div className="b-spent" style={{ width: `${Math.max(0, c.spent / max) * 100}%`, background: over ? C.critical : C.spent }} />
               {c.budget != null && <div className="b-tick" style={{ left: `${(c.budget / max) * 100}%` }} />}
             </div>
             <span className="b-val">
@@ -314,7 +314,7 @@ function SimpleTable({ head, rows }) {
 }
 
 function GapCard({ title, budget, spent, gap, gapLabel = ['under budget', 'over budget'] }) {
-  const pct = budget > 0 ? Math.min(100, (spent / budget) * 100) : 0;
+  const pct = budget > 0 ? Math.max(0, Math.min(100, (spent / budget) * 100)) : 0;
   return (
     <div className="gapcard">
       <span className="kpi-title">{title}</span>

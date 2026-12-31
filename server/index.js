@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
-import { entryAmounts } from '../shared/tax.js';
+import { entryAmounts, qtyLeft, refundFor } from '../shared/tax.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -122,12 +122,20 @@ function entryFilter(q) {
   return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', args };
 }
 
+// Adds what was already returned from a purchase, and for a return, the date it was bought.
+const ENTRY_COLS = `*,
+  (SELECT COALESCE(-SUM(x.quantity), 0) FROM entries x WHERE x.return_of = entries.id) AS returned_qty,
+  (SELECT COALESCE(-SUM(x.total), 0) FROM entries x WHERE x.return_of = entries.id) AS refunded,
+  (SELECT MIN(x.entry_date) FROM entries x WHERE x.return_of = entries.id) AS first_return,
+  (SELECT p.entry_date FROM entries p WHERE p.id = entries.return_of) AS purchase_date`;
+const getEntry = (id) => budgetDb.prepare(`SELECT ${ENTRY_COLS} FROM entries WHERE id = ?`).get(id);
+
 export function listEntries(q = {}) {
   const f = entryFilter(q);
   // category_name stays as saved; current_category is today's name, used for grouping.
   const names = new Map(configDb.prepare('SELECT id, name FROM categories').all().map((c) => [c.id, c.name]));
   // slip_items is the size of the whole slip, even when the filter shows only part of it.
-  return budgetDb.prepare(`SELECT *, (SELECT COUNT(*) FROM entries s WHERE s.slip_id = entries.slip_id) AS slip_items
+  return budgetDb.prepare(`SELECT ${ENTRY_COLS}, (SELECT COUNT(*) FROM entries s WHERE s.slip_id = entries.slip_id) AS slip_items
     FROM entries ${f.sql} ORDER BY entry_date DESC, id`).all(...f.args)
     .map((e) => ({ ...e, current_category: names.get(e.category_id) ?? e.category_name }));
 }
@@ -210,13 +218,56 @@ app.post('/api/entries', wrap((req, res) => {
   res.status(201).json({ saved: ids.length, created_items: created });
 }));
 
+// Return items from one slip. Each return is saved as its own slip on the refund date, linked to
+// the purchase, with a negative quantity and total so every spending total goes down.
+app.post('/api/returns', wrap((req, res) => {
+  const { return_date, slip_id, note, rows } = req.body;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(return_date || '')) throw bad('A valid refund date is required.');
+  if (!Array.isArray(rows) || rows.length === 0) throw bad('Choose at least one item to return.');
+  const seen = new Set();
+  const prepared = rows.map((r) => {
+    const e = getEntry(r.entry_id);
+    if (!e || e.return_of || String(e.slip_id) !== String(slip_id)) throw bad('Choose items from the selected slip.');
+    if (seen.has(e.id)) throw bad(`${e.item_name} is listed twice.`);
+    seen.add(e.id);
+    const quantity = Number(r.quantity), left = qtyLeft(e);
+    if (!(quantity > 0)) throw bad(`${e.item_name}: quantity to return must be more than 0.`);
+    if (quantity > left) throw bad(`${e.item_name}: only ${left} left to return.`);
+    if (return_date < e.entry_date) throw bad(`The refund date cannot be before the purchase (${e.entry_date}).`);
+    return { e, quantity, refund: refundFor(e, quantity) };
+  });
+  const ins = budgetDb.prepare(`INSERT INTO entries
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note, return_of)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  budgetDb.transaction(() => {
+    const ids = prepared.map(({ e, quantity, refund }) => ins.run(return_date, e.period, e.category_id, e.category_name,
+      e.item_id, e.item_name, -quantity, e.unit, e.unit_price, e.taxable, -refund, clean(note) || null, e.id).lastInsertRowid);
+    const setSlip = budgetDb.prepare('UPDATE entries SET slip_id = ? WHERE id = ?');
+    ids.forEach((id) => setSlip.run(ids[0], id));
+  })();
+  res.status(201).json({ saved: prepared.length, refund: round2(prepared.reduce((s, p) => s + p.refund, 0)) });
+}));
+
 app.put('/api/entries/:id', wrap((req, res) => {
-  const cur = budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(req.params.id);
+  const cur = getEntry(req.params.id);
   if (!cur) throw bad('Entry not found.');
   const n = { ...cur, ...req.body };
+  if (cur.return_of) {
+    // The amounts of a return come from its purchase, so only the date and note can change.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
+    if (n.entry_date < cur.purchase_date) throw bad(`The refund date cannot be before the purchase (${cur.purchase_date}).`);
+    budgetDb.prepare('UPDATE entries SET entry_date = ?, note = ? WHERE id = ?').run(n.entry_date, clean(n.note) || null, cur.id);
+    return res.json(getEntry(cur.id));
+  }
   const qty = Number(n.quantity), price = round2(n.unit_price);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
   if (!(qty > 0) || !(Number(n.unit_price) > 0)) throw bad('Quantity and price must be more than 0.');
+  if (cur.returned_qty > 0) {
+    if (qty !== cur.quantity || price !== cur.unit_price || !!n.taxable !== !!cur.taxable) {
+      throw bad('This item has a return. Delete the return first to change the quantity, price or tax.');
+    }
+    if (n.entry_date > cur.first_return) throw bad(`The purchase date cannot be after its return (${cur.first_return}).`);
+  }
   budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=? WHERE id=?`)
     .run(n.entry_date, n.period === 'yearly' ? 'yearly' : 'monthly', qty, clean(n.unit) || null, price,
       n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, cur.id);
@@ -224,6 +275,7 @@ app.put('/api/entries/:id', wrap((req, res) => {
 }));
 
 app.delete('/api/entries/:id', wrap((req, res) => {
+  if (getEntry(req.params.id)?.returned_qty > 0) throw bad('This item has a return. Delete the return first.');
   budgetDb.prepare('DELETE FROM entries WHERE id = ?').run(req.params.id);
   res.json({ ok: true });
 }));
