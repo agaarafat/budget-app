@@ -1,5 +1,6 @@
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, money } from './api.js';
+import AccountSelect from './AccountSelect.jsx';
 import { entryAmounts } from '../../shared/tax.js';
 
 const now = new Date();
@@ -48,6 +49,7 @@ export default function History({ config }) {
         period: list.every((r) => r.period === list[0].period) ? list[0].period : 'mixed',
         names: list.slice(0, 4).map((r) => r.item_name).join(', ') + (list.length > 4 ? `, +${list.length - 4} more` : ''),
         total: list.reduce((s, r) => s + r.total, 0),
+        account: list.every((r) => r.account_id === list[0].account_id) ? list[0].account_name : 'mixed',
       };
     });
   }, [rows]);
@@ -80,6 +82,8 @@ export default function History({ config }) {
       <td className="tax"><input type="checkbox" disabled={locked(r)} checked={!!editing.taxable} aria-label="GST/QST applies" title="GST/QST applies to this item"
         onChange={(e) => setEditing({ ...editing, taxable: e.target.checked })} /></td>
       <td className="num">{money(locked(r) ? r.total : entryAmounts(editing.quantity, editing.unit_price, editing.taxable).total)}</td>
+      <td><AccountSelect accounts={config.accounts} value={editing.account_id} current={{ id: r.account_id, name: r.account_name }}
+        onChange={(v) => setEditing({ ...editing, account_id: v })} /></td>
       <td><input value={editing.note || ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} /></td>
       <td className="nowrap"><button className="icon" onClick={saveEdit} title="Save">✓</button>
         <button className="icon" onClick={() => setEditing(null)} title="Cancel">↺</button></td>
@@ -91,7 +95,7 @@ export default function History({ config }) {
       <td className="num">{money(r.unit_price)}</td>
       <td className="num">{r.taxable ? money(entryAmounts(r.quantity, r.unit_price, true).tax) : <span className="muted">–</span>}</td>
       <td className="num total">{money(r.total)}</td>
-      <td className="muted">{r.note}</td>
+      <td>{r.account_name}</td><td className="muted">{r.note}</td>
       <td className="nowrap"><button className="icon" onClick={() => setEditing({ ...r })} title="Edit">✎</button>
         <button className="icon" onClick={() => remove(r.id)} title="Delete">✕</button></td>
     </tr>
@@ -142,10 +146,10 @@ export default function History({ config }) {
         <table>
           <thead>
             <tr><th>Date</th><th>Period</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Price / unit</th><th className="num">GST/QST</th><th className="num">Total</th><th>Note</th><th /></tr>
+              <th className="num">Price / unit</th><th className="num">GST/QST</th><th className="num">Total</th><th>Account</th><th>Note</th><th /></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={11} className="muted center">No entries for this filter.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={12} className="muted center">No entries for this filter.</td></tr>}
             {fullList ? rows.map((r) => entryRow(r)) : slips.map((s) => (
               <Fragment key={s.id}>
                 <tr className={`slip ${open[s.id] ? 'open' : ''}`} onClick={() => toggle(s.id)}>
@@ -154,7 +158,7 @@ export default function History({ config }) {
                   <td>{s.period}</td>
                   <td colSpan={6}><strong>{s.isReturn && 'Return: '}{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
                     <span className="muted"> · {s.names}</span></td>
-                  <td className="num total">{money(s.total)}</td>
+                  <td className="num total">{money(s.total)}</td><td>{s.account}</td>
                   <td colSpan={2} />
                 </tr>
                 {open[s.id] && s.list.map((r) => entryRow(r, 'slip-item'))}

@@ -82,6 +82,15 @@ configDb.exec(`
     frequency  TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly','yearly')),
     note       TEXT
   );
+  -- Checking, savings, credit cards, cash. Money owed is negative.
+  CREATE TABLE IF NOT EXISTS accounts (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT NOT NULL COLLATE NOCASE,
+    type            TEXT NOT NULL,
+    opening_balance REAL NOT NULL DEFAULT 0,  -- at the start of start_date
+    start_date      TEXT NOT NULL,
+    active          INTEGER NOT NULL DEFAULT 1
+  );
   CREATE TABLE IF NOT EXISTS income_sources (
     name TEXT PRIMARY KEY COLLATE NOCASE
   );
@@ -168,7 +177,26 @@ budgetDb.exec(`
     created_at   TEXT NOT NULL DEFAULT (datetime('now','localtime'))
   );
   CREATE INDEX IF NOT EXISTS ix_contrib_date ON contributions(contrib_date);
+
+  -- Money moved between two of your own accounts
+  CREATE TABLE IF NOT EXISTS transfers (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    transfer_date   TEXT NOT NULL,
+    from_account_id INTEGER NOT NULL,
+    to_account_id   INTEGER NOT NULL,
+    amount          REAL NOT NULL,
+    note            TEXT,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+  );
 `);
+
+// The account each entry was paid from or into. Empty for entries saved before accounts existed.
+for (const table of ['entries', 'income']) {
+  if (!budgetDb.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === 'account_id')) {
+    budgetDb.exec(`ALTER TABLE ${table} ADD COLUMN account_id INTEGER`);
+  }
+  budgetDb.exec(`CREATE INDEX IF NOT EXISTS ix_${table}_account ON ${table}(account_id)`);
+}
 
 // 1 = GST/QST applies. The entry's total includes the tax; unit_price stays before tax.
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'taxable')) {

@@ -1,5 +1,6 @@
 // Budgets, income, savings goals and the dashboard.
 import { configDb, budgetDb } from './db.js';
+import { requireAccount, changeAccount, accountNames } from './accounts.js';
 
 const round2 = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
 const clean = (s) => String(s ?? '').trim();
@@ -149,7 +150,9 @@ export function registerFinance(app, wrap, { upsertItem }) {
     if (req.query.to) { where.push('income_date <= ?'); args.push(req.query.to); }
     if (req.query.source) { where.push('source = ?'); args.push(req.query.source); }
     const sql = where.length ? 'WHERE ' + where.join(' AND ') : '';
-    res.json(budgetDb.prepare(`SELECT * FROM income ${sql} ORDER BY income_date DESC, id DESC`).all(...args));
+    const names = accountNames();
+    res.json(budgetDb.prepare(`SELECT * FROM income ${sql} ORDER BY income_date DESC, id DESC`).all(...args)
+      .map((r) => ({ ...r, account_name: names.get(r.account_id) ?? null })));
   }));
 
   app.get('/api/income-sources', wrap((req, res) =>
@@ -162,13 +165,13 @@ export function registerFinance(app, wrap, { upsertItem }) {
       if (!clean(r.source)) throw bad(`Row ${i + 1}: choose or type a source.`);
       const amount = Number(r.amount);
       if (!(amount > 0)) throw bad(`Row ${i + 1}: amount must be more than 0.`);
-      return { ...r, source: clean(r.source), amount: round2(amount) };
+      return { ...r, source: clean(r.source), amount: round2(amount), account: requireAccount(r.account_id) };
     });
     if (!prepared.length) throw bad('Add at least one income row.');
     const addSrc = configDb.prepare('INSERT OR IGNORE INTO income_sources (name) VALUES (?)');
     prepared.forEach((r) => addSrc.run(r.source));
-    const ins = budgetDb.prepare('INSERT INTO income (income_date, source, amount, note) VALUES (?, ?, ?, ?)');
-    budgetDb.transaction(() => prepared.forEach((r) => ins.run(r.income_date, r.source, r.amount, clean(r.note) || null)))();
+    const ins = budgetDb.prepare('INSERT INTO income (income_date, source, amount, note, account_id) VALUES (?, ?, ?, ?, ?)');
+    budgetDb.transaction(() => prepared.forEach((r) => ins.run(r.income_date, r.source, r.amount, clean(r.note) || null, r.account)))();
     res.status(201).json({ saved: prepared.length });
   }));
 
@@ -177,8 +180,8 @@ export function registerFinance(app, wrap, { upsertItem }) {
     if (!cur) throw bad('Income row not found.');
     const n = { ...cur, ...req.body };
     if (!isDate(n.income_date) || !clean(n.source) || !(Number(n.amount) > 0)) throw bad('Date, source and a positive amount are required.');
-    budgetDb.prepare('UPDATE income SET income_date=?, source=?, amount=?, note=? WHERE id=?')
-      .run(n.income_date, clean(n.source), round2(n.amount), clean(n.note) || null, cur.id);
+    budgetDb.prepare('UPDATE income SET income_date=?, source=?, amount=?, note=?, account_id=? WHERE id=?')
+      .run(n.income_date, clean(n.source), round2(n.amount), clean(n.note) || null, changeAccount(n.account_id, cur.account_id), cur.id);
     configDb.prepare('INSERT OR IGNORE INTO income_sources (name) VALUES (?)').run(clean(n.source));
     res.json(budgetDb.prepare('SELECT * FROM income WHERE id = ?').get(cur.id));
   }));

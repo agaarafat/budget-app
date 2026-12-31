@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
+import AccountSelect, { useAccount } from './AccountSelect.jsx';
 import { entryAmounts } from '../../shared/tax.js';
 let seq = 0;
 const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', taxable: false, note: '' });
@@ -7,6 +8,7 @@ const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_nam
 export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed }) {
   const [date, setDate] = useState(today());
   const [period, setPeriod] = useState('monthly');
+  const [account, setAccount] = useAccount(config, 'spending');
   const [rows, setRows] = useState([blankRow()]);
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -81,7 +83,7 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
     setSaving(true);
     try {
       const res = await api.saveEntries({
-        entry_date: date, period,
+        entry_date: date, period, account_id: account,
         rows: toSave.map((r) => ({ ...r, unit_price: r.unit_price === '' ? 0 : r.unit_price })),
       });
       const extra = res.created_items.length ? ` Added to your item list: ${res.created_items.map((i) => i.name).join(', ')}.` : '';
@@ -102,6 +104,9 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
             <option value="yearly">Yearly</option>
           </select>
         </label>
+        {config.accounts?.length > 0 && (
+          <label>Paid from <AccountSelect label="Paid from" accounts={config.accounts} value={account} onChange={setAccount} /></label>
+        )}
         <span className="spacer" />
         <button className="ghost" onClick={() => loadList('monthly')}>Load monthly list</button>
         <button className="ghost" onClick={() => loadList('yearly')}>Load yearly list</button>
