@@ -3,6 +3,7 @@ import { api } from './api.js';
 import Dashboard from './Dashboard.jsx';
 import EntryForm from './EntryForm.jsx';
 import Returns from './Returns.jsx';
+import Accounts from './Accounts.jsx';
 import Income from './Income.jsx';
 import Savings from './Savings.jsx';
 import Budgets from './Budgets.jsx';
@@ -12,6 +13,7 @@ import Settings from './Settings.jsx';
 
 const TABS = [
   ['dashboard', 'Dashboard'],
+  ['accounts', 'Accounts'],
   ['entry', 'Spending'],
   ['income', 'Income'],
   ['savings', 'Savings'],
@@ -23,7 +25,7 @@ const TABS = [
 
 export default function App() {
   const [tab, setTab] = useState('dashboard');
-  const [config, setConfig] = useState({ categories: [], items: [], units: [] });
+  const [config, setConfig] = useState({ categories: [], items: [], units: [], accounts: [] });
   const [error, setError] = useState('');
   const [prefill, setPrefill] = useState(null); // rows sent from the shopping list to the spending form
 
@@ -39,7 +41,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <h1>Household Budget <span className="ver">v1.0</span></h1>
+        <h1>Household Budget <span className="ver">v2.0</span></h1>
         <nav>
           {TABS.map(([k, label]) => (
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
@@ -54,7 +56,8 @@ export default function App() {
           <EntryForm config={config} reloadConfig={reload} prefill={prefill} onPrefillUsed={() => setPrefill(null)} />
           <Returns active={tab === 'entry'} config={config} />
         </div>
-        <div hidden={tab !== 'income'}><Income active={tab === 'income'} /></div>
+        <div hidden={tab !== 'income'}><Income active={tab === 'income'} config={config} /></div>
+        {tab === 'accounts' && <Accounts config={config} reloadConfig={reload} />}
         {tab === 'savings' && <Savings />}
         {tab === 'budgets' && <Budgets config={config} reloadConfig={reload} />}
         {tab === 'shopping' && <Shopping config={config} sendToEntry={sendToEntry} />}

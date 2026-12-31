@@ -152,6 +152,47 @@ check('editing a return keeps its amount', (await must('PUT', `/entries/${ret.id
 await must('DELETE', `/entries/${ret.id}`);
 check('deleting a return makes the items returnable again', 10 - (await must('GET', '/entries?from=2030-01-10&to=2030-01-10'))[0].returned_qty, 4);
 
+// ---- accounts: balances, statements and transfers ----
+const acct = (name, type, opening_balance, start_date = '2031-01-01') => must('POST', '/accounts', { name, type, opening_balance, start_date });
+const chk = await acct('Test Checking', 'checking', 1000), visa = await acct('Test Visa', 'credit', -200), unused = await acct('Test Unused', 'cash', 5);
+const balances = async () => Object.fromEntries((await must('GET', '/accounts')).map((a) => [a.id, a.balance]));
+const buyWith = (account_id, d, p) => call('POST', '/entries', { entry_date: d, period: 'monthly', account_id, rows: [taxRow(1, p, true), taxRow(1, p, false)] });
+await buyWith(visa.id, '2031-01-10', 100);  // 114.98 + 100 on the card
+await buyWith(chk.id, '2030-12-31', 50);    // before the start date: already in the starting amount
+await must('POST', '/income', { rows: [{ income_date: '2031-01-15', source: 'Salary', amount: 2000.55, account_id: chk.id }] });
+const beforeMove = (await must('GET', '/dashboard?year=2031')).totals;
+await must('POST', '/transfers', { transfer_date: '2031-01-20', from_account_id: chk.id, to_account_id: visa.id, amount: 300 });
+let bal = await balances();
+check('checking = 1000 + income - transfer', bal[chk.id], 2700.55);
+check('credit card = -200 - spending + payment', bal[visa.id], -114.98);
+const afterMove = (await must('GET', '/dashboard?year=2031')).totals;
+check('a transfer is not spending', afterMove.spent, beforeMove.spent);
+check('a transfer is not income', afterMove.income, beforeMove.income);
+const paid = (await must('GET', '/entries?from=2031-01-10&to=2031-01-10'))[0];
+await must('POST', '/returns', { ...give(paid, 1, '2031-02-01'), account_id: visa.id });
+check('a refund goes back to the card', (await balances())[visa.id], 0);
+const feb31 = await must('GET', `/accounts/${visa.id}/statement?from=2031-02-01&to=2031-02-28`);
+check('statement: balance brought forward', feb31.opening, -114.98);
+check('statement: closing balance', feb31.closing, 0);
+const full = await must('GET', `/accounts/${visa.id}/statement`);
+check('statement: a slip is one line (slip, payment, refund)', full.rows.length, 3);
+check('statement: earlier entries are counted apart', (await must('GET', `/accounts/${chk.id}/statement`)).before_start, 1);
+check('statement: a period before the start date is marked', (await must('GET', `/accounts/${chk.id}/statement?from=2030-12-01&to=2030-12-31`)).not_started ? 1 : 0, 1);
+check('statement: a period with the start date is not', (await must('GET', `/accounts/${chk.id}/statement?from=2030-12-01&to=2031-01-01`)).not_started ? 1 : 0, 0);
+await must('PUT', `/entries/${paid.id}`, { account_id: chk.id });
+bal = await balances();
+check('moving an entry to another account updates both', bal[visa.id] - bal[chk.id], 114.98 - (2700.55 - 114.98));
+await expectErr('spending without an account', 'POST', '/entries', { entry_date: '2031-01-10', rows: [taxRow(1, 1, false)] });
+await expectErr('income without an account', 'POST', '/income', { rows: [{ income_date: '2031-01-15', source: 'Salary', amount: 1 }] });
+await expectErr('a return without an account', 'POST', '/returns', give(taxed[1], 1, '2031-01-15'));
+await expectErr('a transfer to the same account', 'POST', '/transfers', { transfer_date: '2031-01-20', from_account_id: chk.id, to_account_id: chk.id, amount: 1 });
+await expectErr('a transfer of 0', 'POST', '/transfers', { transfer_date: '2031-01-20', from_account_id: chk.id, to_account_id: visa.id, amount: 0 });
+await expectErr('two open accounts with one name', 'POST', '/accounts', { name: 'test visa', type: 'credit', opening_balance: 0, start_date: '2031-01-01' });
+check('an old entry without an account can still be edited', (await must('PUT', `/entries/${taxed[1].id}`, { note: 'x' })).total, 1000);
+check('a used account is closed, not deleted', (await must('DELETE', `/accounts/${visa.id}`)).closed ? 1 : 0, 1);
+check('an unused account is deleted', (await must('DELETE', `/accounts/${unused.id}`)).closed ? 1 : 0, 0);
+await expectErr('spending from a closed account', 'POST', '/entries', { entry_date: '2031-01-10', account_id: visa.id, rows: [taxRow(1, 1, false)] });
+
 console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
 process.exit(fails ? 1 : 0);

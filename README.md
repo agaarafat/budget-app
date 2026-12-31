@@ -2,7 +2,7 @@
 
 A budget app for your household that runs on your own PC. Plan a budget, record spending, income and savings, see how you are doing on a dashboard, and export everything to Excel.
 
-**Version 1.0** · React 18, Node.js, Express and SQLite
+**Version 2.0** · React 18, Node.js, Express and SQLite
 
 - **Private:** your data is saved in files on your computer. There are no accounts, cloud services or tracking, and the server only accepts connections from the same PC.
 - **Simple to install:** it uses the SQLite engine built into Node.js, so there is no database to set up.
@@ -31,6 +31,7 @@ Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the ap
 | Tab | What you can do |
 |---|---|
 | **Dashboard** | Switch between monthly and yearly views of income, spending, savings, money left over and the budget gap. Compare budget and spending by month, category and item. Every chart can be shown as a table. |
+| **Accounts** | Add your checking, savings, credit card, cash and other accounts with a starting amount. Open one to see its statement with a running balance. Transfer money between accounts. |
 | **Spending** | Record purchases by category, item, quantity, unit and price. Load the whole monthly or yearly list at once, or add new items and categories as you type. Items not in your budget are marked. Tick **GST/QST** on taxable items to add the tax to their total. Under the form, **Return an item** records a refund: choose the slip, then how many you returned. |
 | **Income** | Record income from any source. New sources are remembered. Filter by date, edit and delete. |
 | **Savings** | Create goals with a target and an optional date, then add or withdraw money. With a date, the app shows how much to save each month. |
@@ -72,6 +73,7 @@ A new install comes with common household items and suggested quantities, but no
 - **Monthly and yearly items:** a monthly item counts 12 times in the yearly budget. A yearly item counts as 1/12 in the monthly budget, so paying a yearly bill can make that month look over budget. The full-year gap evens it out.
 - **GST/QST:** when ticked, the total is the price before tax plus GST (5%) and QST (9.975%), each rounded to the cent. For example, 10 × $100 comes to $1,149.75. The dashboard, history and Excel export use totals with tax. Item and budget prices are used as you type them, with no tax added.
 - **Returns:** the refund is worked out from the price paid, including GST/QST if it was charged, and lowers your spending on the refund date, not the purchase date. A month with more refunds than purchases can show negative spending. To change the quantity, price or tax of an item with a return, or to delete it, delete the return first in History.
+- **Accounts:** a balance is the starting amount plus income, refunds and transfers in, minus spending and transfers out. The starting amount is what you had at the beginning of the start date, so entries dated earlier do not change the balance. For a credit card you enter what you owe; a transfer to the card pays it down. Once you have an account, new spending, returns and income need one. Transfers are never spending or income, and savings goals do not move money between accounts.
 - **Outside the budget:** spending on any item that is not in your budget plan. An item you remove from the item list also counts as outside the budget.
 - **Last price paid:** this becomes the item's default price when you buy it in its usual unit. The forms and shopping list use it right away.
 - **Using savings:** when you pay for something you saved for, record the spending *and* a withdrawal from the goal. Otherwise the money is counted twice.
@@ -80,7 +82,7 @@ A new install comes with common household items and suggested quantities, but no
 
 ## Excel export
 
-The workbook has nine sheets, with live formulas for the main totals:
+The workbook has eleven sheets, with live formulas for the main totals:
 
 | Sheet | Contents |
 |---|---|
@@ -91,13 +93,14 @@ The workbook has nine sheets, with live formulas for the main totals:
 | **Income** / **Savings** | Income, savings activity and goals |
 | **Budget Plan** | Planned items with monthly and yearly amounts |
 | **Budget vs Actual** | Budget compared with spending for each category |
+| **Accounts** / **Transfers** | Each account with its current balance, and transfers between accounts |
 
 ## Your data and backups
 
 | File | Contents |
 |---|---|
-| `data/config.db` | Categories, items, units, budget plan, savings goals and income sources |
-| `data/budget.db` | Spending, income and savings activity |
+| `data/config.db` | Categories, items, units, budget plan, savings goals, accounts and income sources |
+| `data/budget.db` | Spending, income, savings activity and transfers |
 
 The `data` folder is created the first time you start the app. Git ignores it, so **it is not backed up to GitHub**.
 
@@ -119,6 +122,7 @@ The server uses port 3001. Set the `PORT` environment variable to change it for 
 server/
   index.js     API for items and spending; also serves the interface
   finance.js   budgets, income, savings goals and dashboard calculations
+  accounts.js  accounts, statements and transfers
   db.js        creates and opens the databases
   seed.js      starter categories and items
   export.js    Excel workbook

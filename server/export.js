@@ -24,7 +24,7 @@ function monthsBetween(from, to, entries) {
   return Math.max(1, set.size);
 }
 
-export function buildWorkbook({ entries, cats, items, filters, income = [], contributions = [], budgets = [], budgetItems = [], goals = [] }) {
+export function buildWorkbook({ entries, cats, items, filters, income = [], contributions = [], budgets = [], budgetItems = [], goals = [], accounts = [], transfers = [] }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Household Budget';
   wb.created = new Date();
@@ -49,6 +49,7 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     { header: 'QST', key: 'qst', width: 11 },
     { header: 'Type', key: 'type', width: 10 },
     { header: 'Purchase date (returns)', key: 'purchase_date', width: 23 },
+    { header: 'Account', key: 'account_name', width: 20 },
   ];
   entries.forEach((e, i) => {
     const r = i + 2;
@@ -72,7 +73,7 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
   ws.getColumn('gst').numFmt = MONEY;
   ws.getColumn('qst').numFmt = MONEY;
   styleHeader(ws);
-  ws.autoFilter = { from: 'A1', to: `P${Math.max(last, 1)}` };
+  ws.autoFilter = { from: 'A1', to: `Q${Math.max(last, 1)}` };
 
   // ---- Sheet 2: Summary by category (SUMIF against Entries) ----
   const sum = wb.addWorksheet('By Category');
@@ -141,6 +142,7 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     { header: 'Source', key: 'source', width: 22 },
     { header: 'Amount', key: 'amount', width: 14 },
     { header: 'Note', key: 'note', width: 30 },
+    { header: 'Account', key: 'account_name', width: 20 },
   ];
   income.forEach((r) => inc.addRow(r));
   const incLast = income.length + 1;
@@ -241,6 +243,34 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     rules: [{ type: 'cellIs', operator: 'lessThan', formulae: [0], style: { font: { color: { argb: 'FFDC3C3D' }, bold: true } } }],
   });
   styleHeader(bv);
+
+  // ---- Sheet 9: Accounts (balances today, whatever the dates of the export) ----
+  const ac = wb.addWorksheet('Accounts');
+  ac.columns = [
+    { header: 'Account', key: 'name', width: 26 },
+    { header: 'Type', key: 'type', width: 12 },
+    { header: 'Start date', key: 'start_date', width: 12 },
+    { header: 'Starting amount', key: 'opening_balance', width: 16 },
+    { header: 'Balance (owed = negative)', key: 'balance', width: 25 },
+    { header: 'Status', key: 'status', width: 10 },
+  ];
+  accounts.forEach((a) => ac.addRow({ ...a, status: a.active ? 'Open' : 'Closed' }));
+  ac.getColumn('opening_balance').numFmt = MONEY;
+  ac.getColumn('balance').numFmt = MONEY;
+  styleHeader(ac);
+
+  // ---- Sheet 10: Transfers ----
+  const tr = wb.addWorksheet('Transfers');
+  tr.columns = [
+    { header: 'Date', key: 'transfer_date', width: 12 },
+    { header: 'From', key: 'from_name', width: 22 },
+    { header: 'To', key: 'to_name', width: 22 },
+    { header: 'Amount', key: 'amount', width: 14 },
+    { header: 'Note', key: 'note', width: 30 },
+  ];
+  transfers.forEach((t) => tr.addRow(t));
+  tr.getColumn('amount').numFmt = MONEY;
+  styleHeader(tr);
 
   // ---- Sheet 0: Summary (first tab) ----
   const su = wb.addWorksheet('Summary');

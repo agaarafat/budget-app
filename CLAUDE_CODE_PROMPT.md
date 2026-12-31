@@ -8,7 +8,7 @@ This folder is a local household budget app: Node + Express backend in `server/`
 
 Ground rules:
 - It must stay fully local; no cloud services or external APIs.
-- Two SQLite files in `data/`: `config.db` (categories, items, units, budgets, goals, income sources) and `budget.db` (entries, income, contributions). Keep that split. Never drop or recreate tables that hold data; add new columns with `ALTER TABLE ... ADD COLUMN` guarded by a check of `PRAGMA table_info`, and add new starter items through `MIGRATIONS` in `server/seed.js` (each runs once).
+- Two SQLite files in `data/`: `config.db` (categories, items, units, budgets, goals, accounts, income sources) and `budget.db` (entries, income, contributions, transfers). Keep that split. Never drop or recreate tables that hold data; add new columns with `ALTER TABLE ... ADD COLUMN` guarded by a check of `PRAGMA table_info`, and add new starter items through `MIGRATIONS` in `server/seed.js` (each runs once).
 - Entries store a snapshot of category and item names, so history survives renames. Keep it that way.
 - Removing categories or items is a soft delete (`active = 0`).
 - Run `npm run build` and start the server to verify every change, then test the affected API endpoints with curl.

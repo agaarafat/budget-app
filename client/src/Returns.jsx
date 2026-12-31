@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
+import AccountSelect from './AccountSelect.jsx';
 import { refundFor, qtyLeft } from '../../shared/tax.js';
 
 // Record money back for items on a saved slip. Shown under the spending form.
@@ -10,6 +11,7 @@ export default function Returns({ active, config }) {
   const [date, setDate] = useState(today());
   const [qty, setQty] = useState({}); // quantity to return, by entry id
   const [note, setNote] = useState('');
+  const [account, setAccount] = useState(''); // where the refund goes
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -37,14 +39,19 @@ export default function Returns({ active, config }) {
   const chosen = (slip?.list || []).filter((e) => Number(qty[e.id]) > 0);
   const total = round2(chosen.reduce((s, e) => s + refundFor(e, qty[e.id]), 0));
 
-  const pickSlip = (id) => { setSlipId(id); setQty({}); setMsg(null); };
+  const pickSlip = (id) => {
+    setSlipId(id); setQty({}); setMsg(null);
+    // A refund usually goes back to the account that paid.
+    const paid = slips.find((s) => s.id === id)?.list[0].account_id;
+    setAccount(config.accounts?.some((a) => a.id === paid) ? String(paid) : config.accounts?.length === 1 ? String(config.accounts[0].id) : '');
+  };
 
   const save = async () => {
     setMsg(null);
     if (!chosen.length) return setMsg({ type: 'error', text: 'Enter the quantity to return for at least one item.' });
     setSaving(true);
     try {
-      const res = await api.saveReturn({ return_date: date, slip_id: slip.id, note, rows: chosen.map((e) => ({ entry_id: e.id, quantity: qty[e.id] })) });
+      const res = await api.saveReturn({ return_date: date, slip_id: slip.id, account_id: account, note, rows: chosen.map((e) => ({ entry_id: e.id, quantity: qty[e.id] })) });
       setSlipId(''); setQty({}); setNote(''); setFind('');
       setMsg({ type: 'ok', text: `Return saved. ${money(res.refund)} was taken off your spending.` });
       load();
@@ -95,6 +102,9 @@ export default function Returns({ active, config }) {
             </table>
           </div>
           <div className="toolbar return-end">
+            {config.accounts?.length > 0 && (
+              <label>Refund to <AccountSelect label="Refund to" accounts={config.accounts} value={account} onChange={setAccount} /></label>
+            )}
             <label className="note">Note <input value={note} placeholder="optional" onChange={(e) => setNote(e.target.value)} /></label>
             <span className="spacer" />
             <button className="ghost" onClick={() => pickSlip('')}>Cancel</button>

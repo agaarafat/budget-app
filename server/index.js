@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
+import { registerAccounts, requireAccount, changeAccount, activeAccounts, accountNames, accountsWithBalance, listTransfers } from './accounts.js';
 import { entryAmounts, qtyLeft, refundFor } from '../shared/tax.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
 
@@ -28,6 +29,7 @@ app.get('/api/config', wrap((req, res) => {
     items: configDb.prepare('SELECT * FROM items WHERE active = 1 ORDER BY name').all(),
     units: configDb.prepare('SELECT name FROM units ORDER BY name').all().map((u) => u.name),
     budget_item_ids: [...budgetItemIds()],
+    accounts: activeAccounts().map(({ id, name, type }) => ({ id, name, type })),
   });
 }));
 
@@ -134,10 +136,12 @@ export function listEntries(q = {}) {
   const f = entryFilter(q);
   // category_name stays as saved; current_category is today's name, used for grouping.
   const names = new Map(configDb.prepare('SELECT id, name FROM categories').all().map((c) => [c.id, c.name]));
+  const accounts = accountNames();
   // slip_items is the size of the whole slip, even when the filter shows only part of it.
   return budgetDb.prepare(`SELECT ${ENTRY_COLS}, (SELECT COUNT(*) FROM entries s WHERE s.slip_id = entries.slip_id) AS slip_items
     FROM entries ${f.sql} ORDER BY entry_date DESC, id`).all(...f.args)
-    .map((e) => ({ ...e, current_category: names.get(e.category_id) ?? e.category_name }));
+    .map((e) => ({ ...e, current_category: names.get(e.category_id) ?? e.category_name,
+      account_name: accounts.get(e.account_id) ?? null }));
 }
 
 app.get('/api/entries', wrap((req, res) => res.json(listEntries(req.query))));
@@ -147,13 +151,14 @@ app.post('/api/entries', wrap((req, res) => {
   const { entry_date, period = 'monthly', rows } = req.body;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(entry_date || '')) throw bad('A valid date is required.');
   if (!Array.isArray(rows) || rows.length === 0) throw bad('Add at least one row.');
+  const account = requireAccount(req.body.account_id); // one account pays the whole slip
 
   const getCat = configDb.prepare('SELECT * FROM categories WHERE id = ?');
   const getItem = configDb.prepare('SELECT * FROM items WHERE id = ?');
   const addUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note, account_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   // Validate + resolve everything before writing anything.
   const prepared = rows.map((r, i) => {
@@ -208,7 +213,7 @@ app.post('/api/entries', wrap((req, res) => {
     for (const p of prepared) {
       const { lastInsertRowid } = ins.run(entry_date, period, p.cat.id, p.cat.name, p.item.id, p.item.name,
         p.qty, clean(p.r.unit) || null, round2(p.price), p.r.taxable ? 1 : 0,
-        entryAmounts(p.qty, p.price, p.r.taxable).total, clean(p.r.note) || null);
+        entryAmounts(p.qty, p.price, p.r.taxable).total, clean(p.r.note) || null, account);
       ids.push(lastInsertRowid);
     }
     // Everything saved together is one slip.
@@ -224,6 +229,7 @@ app.post('/api/returns', wrap((req, res) => {
   const { return_date, slip_id, note, rows } = req.body;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(return_date || '')) throw bad('A valid refund date is required.');
   if (!Array.isArray(rows) || rows.length === 0) throw bad('Choose at least one item to return.');
+  const account = requireAccount(req.body.account_id); // where the money came back to
   const seen = new Set();
   const prepared = rows.map((r) => {
     const e = getEntry(r.entry_id);
@@ -237,11 +243,11 @@ app.post('/api/returns', wrap((req, res) => {
     return { e, quantity, refund: refundFor(e, quantity) };
   });
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note, return_of)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note, return_of, account_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   budgetDb.transaction(() => {
     const ids = prepared.map(({ e, quantity, refund }) => ins.run(return_date, e.period, e.category_id, e.category_name,
-      e.item_id, e.item_name, -quantity, e.unit, e.unit_price, e.taxable, -refund, clean(note) || null, e.id).lastInsertRowid);
+      e.item_id, e.item_name, -quantity, e.unit, e.unit_price, e.taxable, -refund, clean(note) || null, e.id, account).lastInsertRowid);
     const setSlip = budgetDb.prepare('UPDATE entries SET slip_id = ? WHERE id = ?');
     ids.forEach((id) => setSlip.run(ids[0], id));
   })();
@@ -252,11 +258,12 @@ app.put('/api/entries/:id', wrap((req, res) => {
   const cur = getEntry(req.params.id);
   if (!cur) throw bad('Entry not found.');
   const n = { ...cur, ...req.body };
+  const account = changeAccount(n.account_id, cur.account_id);
   if (cur.return_of) {
-    // The amounts of a return come from its purchase, so only the date and note can change.
+    // The amounts of a return come from its purchase, so only the date, account and note can change.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
     if (n.entry_date < cur.purchase_date) throw bad(`The refund date cannot be before the purchase (${cur.purchase_date}).`);
-    budgetDb.prepare('UPDATE entries SET entry_date = ?, note = ? WHERE id = ?').run(n.entry_date, clean(n.note) || null, cur.id);
+    budgetDb.prepare('UPDATE entries SET entry_date = ?, note = ?, account_id = ? WHERE id = ?').run(n.entry_date, clean(n.note) || null, account, cur.id);
     return res.json(getEntry(cur.id));
   }
   const qty = Number(n.quantity), price = round2(n.unit_price);
@@ -268,9 +275,9 @@ app.put('/api/entries/:id', wrap((req, res) => {
     }
     if (n.entry_date > cur.first_return) throw bad(`The purchase date cannot be after its return (${cur.first_return}).`);
   }
-  budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=? WHERE id=?`)
+  budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=?, account_id=? WHERE id=?`)
     .run(n.entry_date, n.period === 'yearly' ? 'yearly' : 'monthly', qty, clean(n.unit) || null, price,
-      n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, cur.id);
+      n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, account, cur.id);
   res.json(budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(cur.id));
 }));
 
@@ -281,6 +288,7 @@ app.delete('/api/entries/:id', wrap((req, res) => {
 }));
 
 registerFinance(app, wrap, { upsertItem });
+registerAccounts(app, wrap);
 
 // ---------------- Excel export ----------------
 app.get('/api/export', async (req, res) => {
@@ -300,11 +308,13 @@ app.get('/api/export', async (req, res) => {
       return [w.length ? 'WHERE ' + w.join(' AND ') : '', a];
     };
     const [iw, ia] = dateWhere('income_date');
-    const income = budgetDb.prepare(`SELECT * FROM income ${iw} ORDER BY income_date, id`).all(...ia);
+    const income = budgetDb.prepare(`SELECT * FROM income ${iw} ORDER BY income_date, id`).all(...ia)
+      .map((r) => ({ ...r, account_name: accountNames().get(r.account_id) }));
     const [cw, ca] = dateWhere('contrib_date');
     const contributions = budgetDb.prepare(`SELECT * FROM contributions ${cw} ORDER BY contrib_date, id`).all(...ca);
     const wb = buildWorkbook({ entries, cats, items, filters: q, income, contributions,
-      budgets: budgetRows(), budgetItems: budgetItems(), goals: goalsWithProgress() });
+      budgets: budgetRows(), budgetItems: budgetItems(), goals: goalsWithProgress(),
+      accounts: accountsWithBalance(true), transfers: listTransfers(q.from, q.to) });
     const stamp = new Date().toLocaleDateString('en-CA'); // local date, not UTC
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="household-budget-${stamp}.xlsx"`);
@@ -324,7 +334,7 @@ if (fs.existsSync(dist)) {
 
 const PORT = process.env.PORT || 3001;
 const server = app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Household Budget v1.0 running at http://localhost:${PORT}`);
+  console.log(`Household Budget v2.0 running at http://localhost:${PORT}`);
 });
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
