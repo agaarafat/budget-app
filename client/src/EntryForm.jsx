@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
-import AccountSelect, { useAccount } from './AccountSelect.jsx';
+import AccountSelect, { accountLabel } from './AccountSelect.jsx';
 import { entryAmounts } from '../../shared/tax.js';
 let seq = 0;
 const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', taxable: false, note: '' });
@@ -8,7 +8,7 @@ const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_nam
 export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed }) {
   const [date, setDate] = useState(today());
   const [period, setPeriod] = useState('monthly');
-  const [account, setAccount] = useAccount(config, 'spending');
+  const [account, setAccount] = useState(''); // chosen for every slip, never filled in, so it is not missed
   const [rows, setRows] = useState([blankRow()]);
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -80,6 +80,8 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
     setMsg(null);
     const toSave = rows.filter((r) => r.category_id || r.item_id);
     if (!toSave.length) return setMsg({ type: 'error', text: 'Add at least one item.' });
+    const paidFrom = config.accounts?.find((a) => String(a.id) === account);
+    if (config.accounts?.length && !paidFrom) return setMsg({ type: 'error', text: 'Choose the account you paid from, at the top of the form.' });
     setSaving(true);
     try {
       const res = await api.saveEntries({
@@ -87,8 +89,9 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
         rows: toSave.map((r) => ({ ...r, unit_price: r.unit_price === '' ? 0 : r.unit_price })),
       });
       const extra = res.created_items.length ? ` Added to your item list: ${res.created_items.map((i) => i.name).join(', ')}.` : '';
-      setMsg({ type: 'ok', text: `Saved ${res.saved} row(s), total ${money(grand)}.${extra}` });
+      setMsg({ type: 'ok', text: `Saved ${res.saved} row(s), total ${money(grand)}${paidFrom ? `, paid from ${accountLabel(paidFrom)}` : ''}.${extra}` });
       setRows([blankRow()]);
+      setAccount('');
       reloadConfig(); // saving also updates default prices and units, not just new items
     } catch (e) { setMsg({ type: 'error', text: e.message }); }
     setSaving(false);
@@ -193,7 +196,7 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
 
       {msg && <div className={`banner ${msg.type}`}>{msg.text}</div>}
       <div className="actions">
-        <button className="ghost" onClick={() => setRows([blankRow()])}>Clear</button>
+        <button className="ghost" onClick={() => { setRows([blankRow()]); setAccount(''); }}>Clear</button>
         <button className="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save entries'}</button>
       </div>
     </section>
