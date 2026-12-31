@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
-import AccountSelect from './AccountSelect.jsx';
+import AccountSelect, { ACCOUNT_TYPES as TYPES } from './AccountSelect.jsx';
 
-const TYPES = { checking: 'Checking', savings: 'Savings', credit: 'Credit card', cash: 'Cash', other: 'Other' };
 const KINDS = { spending: 'Spending', refund: 'Refund', income: 'Income', transfer: 'Transfer' };
 const isCredit = (a) => a.type === 'credit';
 // Credit cards are stored as a negative balance and shown as an amount owed.

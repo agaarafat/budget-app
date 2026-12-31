@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 
-// Remembers the account you picked last, separately for spending and income. Nothing is filled in
+export const ACCOUNT_TYPES = { checking: 'Checking', savings: 'Savings', credit: 'Credit card', cash: 'Cash', other: 'Other' };
+export const accountLabel = (a) => `${a.name} (${ACCOUNT_TYPES[a.type] || a.type})`;
+
+// Remembers the account you picked last. Nothing is filled in
 // until you have picked one, unless you have only one account.
 export function useAccount(config, key) {
   const store = `account-${key}`;
@@ -18,7 +21,7 @@ export default function AccountSelect({ accounts = [], value, onChange, current,
     <select aria-label={label} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
       <option value="">{accounts.length ? placeholder : 'No accounts yet'}</option>
       {closed && <option value={current.id}>{current.name} (closed)</option>}
-      {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+      {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
     </select>
   );
 }
