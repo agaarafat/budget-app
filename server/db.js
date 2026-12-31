@@ -116,7 +116,11 @@ for (const m of MIGRATIONS) {
       }
       const addItem = configDb.prepare(`INSERT OR IGNORE INTO items
         (category_id, name, default_unit, default_qty, default_price, frequency) VALUES (?, ?, ?, ?, ?, ?)`);
-      for (const [name, unit, qty, price, freq] of cat.items) addItem.run(row.id, name, unit, qty, price, freq);
+      // Skip names already used in any category, so nothing you added yourself is duplicated.
+      const nameTaken = configDb.prepare('SELECT 1 FROM items WHERE name = ?');
+      for (const [name, unit, qty, price, freq] of cat.items) {
+        if (!nameTaken.get(name)) addItem.run(row.id, name, unit, qty, price, freq);
+      }
     }
     configDb.prepare("INSERT INTO meta (key, applied_at) VALUES (?, datetime('now','localtime'))").run(m.key);
   })();
