@@ -1,5 +1,6 @@
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, money } from './api.js';
+import { entryAmounts } from '../../shared/tax.js';
 
 const now = new Date();
 const ym = (d) => d.toLocaleDateString('en-CA').slice(0, 7);
@@ -71,7 +72,9 @@ export default function History({ config }) {
       <td><input className="num" type="number" step="any" value={editing.quantity} onChange={(e) => setEditing({ ...editing, quantity: e.target.value })} /></td>
       <td><input className="unit" list="units-h" value={editing.unit || ''} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} /></td>
       <td><input className="num" type="number" step="0.01" value={editing.unit_price} onChange={(e) => setEditing({ ...editing, unit_price: e.target.value })} /></td>
-      <td className="num">{money(editing.quantity * editing.unit_price)}</td>
+      <td className="tax"><input type="checkbox" checked={!!editing.taxable} aria-label="GST/QST applies" title="GST/QST applies to this item"
+        onChange={(e) => setEditing({ ...editing, taxable: e.target.checked })} /></td>
+      <td className="num">{money(entryAmounts(editing.quantity, editing.unit_price, editing.taxable).total)}</td>
       <td><input value={editing.note || ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} /></td>
       <td className="nowrap"><button className="icon" onClick={saveEdit} title="Save">✓</button>
         <button className="icon" onClick={() => setEditing(null)} title="Cancel">↺</button></td>
@@ -80,7 +83,9 @@ export default function History({ config }) {
     <tr key={r.id} className={cls}>
       <td>{r.entry_date}</td><td>{r.period}</td><td>{r.category_name}</td><td>{r.item_name}</td>
       <td className="num">{r.quantity}</td><td>{r.unit}</td>
-      <td className="num">{money(r.unit_price)}</td><td className="num total">{money(r.total)}</td>
+      <td className="num">{money(r.unit_price)}</td>
+      <td className="num">{r.taxable ? money(entryAmounts(r.quantity, r.unit_price, true).tax) : <span className="muted">–</span>}</td>
+      <td className="num total">{money(r.total)}</td>
       <td className="muted">{r.note}</td>
       <td className="nowrap"><button className="icon" onClick={() => setEditing({ ...r })} title="Edit">✎</button>
         <button className="icon" onClick={() => remove(r.id)} title="Delete">✕</button></td>
@@ -132,17 +137,17 @@ export default function History({ config }) {
         <table>
           <thead>
             <tr><th>Date</th><th>Period</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Price / unit</th><th className="num">Total</th><th>Note</th><th /></tr>
+              <th className="num">Price / unit</th><th className="num">GST/QST</th><th className="num">Total</th><th>Note</th><th /></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={10} className="muted center">No entries for this filter.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={11} className="muted center">No entries for this filter.</td></tr>}
             {fullList ? rows.map((r) => entryRow(r)) : slips.map((s) => (
               <Fragment key={s.id}>
                 <tr className={`slip ${open[s.id] ? 'open' : ''}`} onClick={() => toggle(s.id)}>
                   <td><button aria-expanded={!!open[s.id]} title={open[s.id] ? 'Collapse slip' : 'Expand slip'}>
                     <span className="arrow">{open[s.id] ? '▾' : '▸'}</span>{s.date}</button></td>
                   <td>{s.period}</td>
-                  <td colSpan={5}><strong>{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
+                  <td colSpan={6}><strong>{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
                     <span className="muted"> · {s.names}</span></td>
                   <td className="num total">{money(s.total)}</td>
                   <td colSpan={2} />
