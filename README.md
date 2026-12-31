@@ -42,17 +42,29 @@ Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the ap
 
 ### Screenshots
 
+**Accounts:** see what you have and what you owe, and move money between accounts.
+
+![Accounts tab with checking, savings, credit card and cash balances, and the transfer form](docs/screenshots/accounts.png)
+
+**Account statement:** open an account to see what changed its balance.
+
+![Credit card statement with spending, a refund, a payment and a running balance](docs/screenshots/statement.png)
+
 **Budgets:** plan what you expect to buy each month or year.
 
 ![Budgets tab listing planned items with monthly and yearly totals](docs/screenshots/budgets.png)
 
 **Shopping List:** tick items as you buy them.
 
-![Shopping list grouped by category with five items ticked](docs/screenshots/shopping-list.png)
+![Shopping list grouped by category with six items ticked](docs/screenshots/shopping-list.png)
 
-**Spending:** record what you bought, here filled in from the shopping list.
+**Spending:** record what you bought, here filled in from the shopping list, with GST/QST on taxable items. Returns are recorded underneath.
 
-![Spending form with five purchases and a total](docs/screenshots/spending.png)
+![Spending form with six purchases, the account and tax, and a return below it](docs/screenshots/spending.png)
+
+**History:** open a slip to see its items. Returns are marked.
+
+![History for one month with two slips open, one of them a return](docs/screenshots/history.png)
 
 **Savings:** follow your progress towards each goal.
 
