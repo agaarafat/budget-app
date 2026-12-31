@@ -228,3 +228,4 @@ table.plan tr.grp td { background: #f3f5f8; font-weight: 600; color: var(--accen
 .settings .folder { flex: 1; min-width: 240px; } .settings .toolbar .folder input { width: 100%; }
 .backups { max-height: 320px; overflow-y: auto; }
 @media (max-width: 800px) { .settings { grid-template-columns: 1fr; } }
+.restore-head { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }

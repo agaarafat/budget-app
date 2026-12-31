@@ -133,13 +133,17 @@ function Backup() {
       <p className="muted small">Automatic backups run when the app starts and a minute or two after you change something. To use Google Drive or Dropbox, install its desktop app and sign in. Check the cloud app's icon to see that uploads are finished.</p>
       {b.error && !m?.error && <div className="banner error">The last backup failed: {b.error}</div>}
       <Message m={m?.ok || m?.error ? m : null} />
+      <h3 className="restore-head">Restore from backup</h3>
+      <p className="muted">{b.folder
+        ? 'Choose a backup to bring back everything as it was then. Your current data is backed up first, so you can undo it.'
+        : 'Choose where backups are saved above and save the settings. The backups in that folder are then listed here, also on a new PC.'}</p>
       {b.folder && (b.backups.length ? (
         <div className="table-wrap backups">
           <table className="compact">
             <thead><tr><th>Backup</th><th className="num">Spending rows</th><th className="num">Income rows</th><th className="num">Accounts</th><th /></tr></thead>
             <tbody>{b.backups.map((x) => (
               <tr key={x.id}><td>{x.at}</td><td className="num">{x.entries}</td><td className="num">{x.income}</td><td className="num">{x.accounts}</td>
-                <td className="num"><button className="link" disabled={busy} onClick={() => restore(x)}>Restore</button></td></tr>
+                <td className="num"><button className="ghost" disabled={busy} onClick={() => restore(x)}>Restore</button></td></tr>
             ))}</tbody>
           </table>
         </div>
