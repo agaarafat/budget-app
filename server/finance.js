@@ -9,6 +9,8 @@ const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 
 // ---------- Budget = the items you picked, with planned quantity × price ----------
 // A monthly item counts 12× in the yearly budget; a yearly item counts 1/12 in the monthly budget.
+// An item with no frequency ('') is counted once in the year, like a yearly item.
+const budgetFrequency = (f) => (['monthly', 'yearly', ''].includes(f) ? f : 'monthly');
 export function budgetItems() {
   const rows = configDb.prepare(`
     SELECT b.*, i.name AS item_name, i.category_id, c.name AS category_name, c.sort_order
@@ -102,7 +104,7 @@ export function registerFinance(app, wrap, { upsertItem }) {
     const prepared = rows.map((r, i) => {
       const quantity = Number(r.quantity ?? 1), unit_price = Number(r.unit_price || 0);
       if (!(quantity >= 0) || !(unit_price >= 0)) throw bad(`Row ${i + 1}: quantity and price must be numbers.`);
-      const frequency = r.frequency === 'yearly' ? 'yearly' : 'monthly';
+      const frequency = budgetFrequency(r.frequency);
       if (r.item_id === 'other') {
         if (!clean(r.new_item_name)) throw bad(`Row ${i + 1}: type the new item name.`);
         if (!r.category_id) throw bad(`Row ${i + 1}: choose a category.`);
@@ -134,7 +136,7 @@ export function registerFinance(app, wrap, { upsertItem }) {
     const quantity = Number(n.quantity), unit_price = Number(n.unit_price || 0);
     if (!(quantity >= 0) || !(unit_price >= 0)) throw bad('Quantity and price must be numbers.');
     configDb.prepare('UPDATE budget_items SET quantity=?, unit=?, unit_price=?, frequency=?, note=? WHERE id=?')
-      .run(quantity, clean(n.unit) || null, round2(unit_price), n.frequency === 'yearly' ? 'yearly' : 'monthly', clean(n.note) || null, cur.id);
+      .run(quantity, clean(n.unit) || null, round2(unit_price), budgetFrequency(n.frequency), clean(n.note) || null, cur.id);
     res.json(budgetItems());
   }));
 

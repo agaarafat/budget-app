@@ -4,10 +4,10 @@ import { api, money } from './api.js';
 let seq = 0;
 const blankNew = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', frequency: 'monthly' });
 // Same rule as the server: amount = qty × price (to the cent); yearly = amount × 12 for monthly items;
-// monthly = yearly ÷ 12.
+// monthly = yearly ÷ 12. No frequency counts once in the year.
 const amounts = (r) => {
   const a = Math.round(((Number(r.quantity) || 0) * (Number(r.unit_price) || 0) + Number.EPSILON) * 100) / 100;
-  const y = r.frequency === 'yearly' ? a : a * 12;
+  const y = r.frequency === 'monthly' ? a * 12 : a;
   return { m: y / 12, y };
 };
 
@@ -68,6 +68,7 @@ export default function Budgets({ config, reloadConfig }) {
               Pick the items you want to budget for and set the planned quantity and price. Anything you spend on an
               item that is not here counts as <strong>outside the budget</strong> on the dashboard.
               A monthly item counts 12× in the yearly budget; a yearly item counts 1/12 per month.
+              Leave <strong>Every</strong> empty for things you buy now and then: they count once in the year.
             </p>
           </div>
           <span className="spacer" />
@@ -203,5 +204,5 @@ function Picker({ config, inPlan, onAdd }) {
 }
 
 function Freq(props) {
-  return <select {...props}><option value="monthly">month</option><option value="yearly">year</option></select>;
+  return <select aria-label="Every" {...props}><option value="" aria-label="No frequency" /><option value="monthly">month</option><option value="yearly">year</option></select>;
 }
