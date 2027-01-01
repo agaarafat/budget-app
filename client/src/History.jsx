@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, money } from './api.js';
 import AccountSelect from './AccountSelect.jsx';
-import { entryAmounts } from '../../shared/tax.js';
+import { entryAmounts, TAX_CHOICES, taxLabel } from '../../shared/tax.js';
 
 const now = new Date();
 const ym = (d) => d.toLocaleDateString('en-CA').slice(0, 7);
@@ -79,9 +79,13 @@ export default function History({ config }) {
       <td><input className="num" type="number" step="any" disabled={locked(r)} value={editing.quantity} onChange={(e) => setEditing({ ...editing, quantity: e.target.value })} /></td>
       <td><input className="unit" list="units-h" disabled={!!r.return_of} value={editing.unit || ''} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} /></td>
       <td><input className="num" type="number" step="0.01" disabled={locked(r)} value={editing.unit_price} onChange={(e) => setEditing({ ...editing, unit_price: e.target.value })} /></td>
-      <td className="tax"><input type="checkbox" disabled={locked(r)} checked={!!editing.taxable} aria-label="GST/QST applies" title="GST/QST applies to this item"
-        onChange={(e) => setEditing({ ...editing, taxable: e.target.checked })} /></td>
-      <td className="num">{money(locked(r) ? r.total : entryAmounts(editing.quantity, editing.unit_price, editing.taxable).total)}</td>
+      <td><input className="num" type="number" min="0" step="0.01" disabled={locked(r)} aria-label="Discount" value={editing.discount} onChange={(e) => setEditing({ ...editing, discount: e.target.value })} /></td>
+      <td className="tax"><select disabled={locked(r)} aria-label="Tax charged" value={editing.taxable}
+        onChange={(e) => setEditing({ ...editing, taxable: Number(e.target.value) })}>
+        {TAX_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select>
+        {editing.taxable > 0 && <label className="muted">Other tax waived <input className="num" type="number" min="0" step="0.01" disabled={locked(r)}
+          value={editing.tax_waived} onChange={(e) => setEditing({ ...editing, tax_waived: e.target.value })} /></label>}</td>
+      <td className="num">{money(locked(r) ? r.total : entryAmounts(editing).total)}</td>
       <td><AccountSelect accounts={config.accounts} value={editing.account_id} current={{ id: r.account_id, name: r.account_name }}
         onChange={(v) => setEditing({ ...editing, account_id: v })} /></td>
       <td><input value={editing.note || ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} /></td>
@@ -93,7 +97,9 @@ export default function History({ config }) {
       <td>{r.entry_date}</td><td>{r.period}</td><td>{r.category_name}</td><td>{r.item_name} {tag(r)}</td>
       <td className="num">{r.quantity}</td><td>{r.unit}</td>
       <td className="num">{money(r.unit_price)}</td>
-      <td className="num">{r.taxable ? money(entryAmounts(r.quantity, r.unit_price, true).tax) : <span className="muted">–</span>}</td>
+      <td className="num">{r.discount ? money(r.discount) : <span className="muted">–</span>}</td>
+      <td className="num" title={taxLabel(r.taxable)}>{r.taxable ? money(entryAmounts(r).tax) : <span className="muted">–</span>}
+        {r.tax_saved !== 0 && <div className="muted small nowrap">{money(r.tax_saved)} waived</div>}</td>
       <td className="num total">{money(r.total)}</td>
       <td>{r.account_name}</td><td className="muted">{r.note}</td>
       <td className="nowrap"><button className="icon" onClick={() => setEditing({ ...r })} title="Edit">✎</button>
@@ -146,17 +152,17 @@ export default function History({ config }) {
         <table>
           <thead>
             <tr><th>Date</th><th>Period</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Price / unit</th><th className="num">GST/QST</th><th className="num">Total</th><th>Account</th><th>Note</th><th /></tr>
+              <th className="num">Price / unit</th><th className="num">Discount</th><th className="num">GST/QST</th><th className="num">Total</th><th>Account</th><th>Note</th><th /></tr>
           </thead>
           <tbody>
-            {rows.length === 0 && <tr><td colSpan={12} className="muted center">No entries for this filter.</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={13} className="muted center">No entries for this filter.</td></tr>}
             {fullList ? rows.map((r) => entryRow(r)) : slips.map((s) => (
               <Fragment key={s.id}>
                 <tr className={`slip ${open[s.id] ? 'open' : ''}`} onClick={() => toggle(s.id)}>
                   <td><button aria-expanded={!!open[s.id]} title={open[s.id] ? 'Collapse slip' : 'Expand slip'}>
                     <span className="arrow">{open[s.id] ? '▾' : '▸'}</span>{s.date}</button></td>
                   <td>{s.period}</td>
-                  <td colSpan={6}><strong>{s.isReturn && 'Return: '}{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
+                  <td colSpan={7}><strong>{s.isReturn && 'Return: '}{s.list.length < s.size ? `${s.list.length} of ${s.size} items` : `${s.size} item${s.size === 1 ? '' : 's'}`}</strong>
                     <span className="muted"> · {s.names}</span></td>
                   <td className="num total">{money(s.total)}</td><td>{s.account}</td>
                   <td colSpan={2} />

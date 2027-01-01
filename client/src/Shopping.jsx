@@ -29,7 +29,7 @@ export default function Shopping({ config, sendToEntry }) {
 
   const send = (list) => sendToEntry(list.map((it) => ({
     category_id: String(it.category_id), item_id: String(it.id), quantity: q(it),
-    unit: it.default_unit || '', unit_price: it.default_price ?? '',
+    unit: it.default_unit || '', unit_price: it.default_price ?? '', taxable: it.default_tax ?? 0,
   })), freq === 'yearly' ? 'yearly' : 'monthly');
 
   return (

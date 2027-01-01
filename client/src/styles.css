@@ -39,18 +39,23 @@ table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 td { padding: 5px 6px; border-bottom: 1px solid #f0f2f5; vertical-align: middle; }
 table.entry td { vertical-align: top; }
-table.entry td:nth-child(2) { min-width: 180px; }
-table.entry td:nth-child(3) { min-width: 210px; }
+table.entry td:nth-child(2) { min-width: 150px; }
+table.entry td:nth-child(3) { min-width: 170px; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 td.total { padding-top: 11px; font-weight: 600; white-space: nowrap; }
 td.grand { font-size: 16px; font-weight: 700; color: var(--accent); padding-top: 12px; white-space: nowrap; }
 tfoot td { border-bottom: 0; padding-top: 10px; }
 tr.editing td { background: #f6f9fd; }
 td.tax { white-space: nowrap; }
-table.entry td.tax { padding-top: 11px; }
-td.tax input[type=checkbox] { width: auto; margin: 0 6px 0 0; vertical-align: middle; }
+td.tax select { min-width: 105px; }
+td.tax label { display: block; margin-top: 4px; }
+.bill { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; margin-top: 12px; }
+.bill .grand { font-size: 16px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.bill-sum { text-align: right; margin-top: 8px; }
+table.entry input.num { width: 76px; }
+table.entry input.unit { width: 68px; }
+.bill label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 td.tax .muted { font-size: 12px; }
-td.tax-sum { text-align: right; }
 .summary.accounts-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; }
 .accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 8px; }
 .accounts > p { grid-column: 1 / -1; }
@@ -122,7 +127,7 @@ button.link { background: none; border: 0; color: var(--accent-2); padding: 2px 
 
 .dash { display: grid; gap: 16px; }
 .dash-filters { margin: 0; align-items: center; }
-.kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
 .kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
 .kpi-title { font-size: 12px; color: var(--muted); }
 .kpi-value { font-size: 24px; font-variant-numeric: tabular-nums; }

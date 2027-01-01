@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
 import { registerAccounts, requireFunds, keepFunded, requireAccount, changeAccount, activeAccounts, accountNames, accountsWithBalance, listTransfers } from './accounts.js';
-import { entryAmounts, qtyLeft, refundFor } from '../shared/tax.js';
+import { entryAmounts, qtyLeft, returnAmounts, taxCode } from '../shared/tax.js';
 import { registerLogin } from './settings.js';
 import { registerBackup, backupError } from './backup.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
@@ -133,6 +133,9 @@ function entryFilter(q) {
 const ENTRY_COLS = `*,
   (SELECT COALESCE(-SUM(x.quantity), 0) FROM entries x WHERE x.return_of = entries.id) AS returned_qty,
   (SELECT COALESCE(-SUM(x.total), 0) FROM entries x WHERE x.return_of = entries.id) AS refunded,
+  (SELECT COALESCE(-SUM(x.discount), 0) FROM entries x WHERE x.return_of = entries.id) AS returned_discount,
+  (SELECT COALESCE(-SUM(x.tax_waived), 0) FROM entries x WHERE x.return_of = entries.id) AS returned_waived,
+  (SELECT COALESCE(-SUM(x.tax_saved), 0) FROM entries x WHERE x.return_of = entries.id) AS returned_tax_saved,
   (SELECT MIN(x.entry_date) FROM entries x WHERE x.return_of = entries.id) AS first_return,
   (SELECT p.entry_date FROM entries p WHERE p.id = entries.return_of) AS purchase_date`;
 const getEntry = (id) => budgetDb.prepare(`SELECT ${ENTRY_COLS} FROM entries WHERE id = ?`).get(id);
@@ -151,6 +154,22 @@ export function listEntries(q = {}) {
 
 app.get('/api/entries', wrap((req, res) => res.json(listEntries(req.query))));
 
+// Checks the discount and waived tax of a purchase and returns its amounts, ready to save.
+function purchaseAmounts(e, label = '') {
+  const taxable = taxCode(e.taxable);
+  const amount = (v, name) => {
+    const n = Number(v || 0);
+    if (!(n >= 0)) throw bad(`${label}${name} must be 0 or more.`);
+    return round2(n);
+  };
+  const discount = amount(e.discount, 'The discount');
+  const tax_waived = taxable ? amount(e.tax_waived, 'The tax waived') : 0;
+  const a = entryAmounts({ ...e, taxable, discount, tax_waived });
+  if (discount > a.gross) throw bad(`${label}The discount cannot be more than the price ($${a.gross.toFixed(2)}).`);
+  if (tax_waived > a.tax_waived) throw bad(`${label}The tax waived cannot be more than the tax ($${a.tax_waived.toFixed(2)}).`);
+  return { ...a, taxable };
+}
+
 // Save a whole form at once. Rows with item_id === 'other' create the item in config first.
 app.post('/api/entries', wrap((req, res) => {
   const { entry_date, period = 'monthly', rows } = req.body;
@@ -162,8 +181,8 @@ app.post('/api/entries', wrap((req, res) => {
   const getItem = configDb.prepare('SELECT * FROM items WHERE id = ?');
   const addUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note, account_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, discount, tax_waived, tax_saved, total, note, account_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   // Validate + resolve everything before writing anything.
   const prepared = rows.map((r, i) => {
@@ -181,9 +200,9 @@ app.post('/api/entries', wrap((req, res) => {
     const label = `Row ${i + 1} (${item.name})`;
     if (!(qty > 0)) throw bad(`${label}: quantity must be more than 0.`);
     if (!(price > 0)) throw bad(`${label}: enter the price you paid.`);
-    return { r, cat, item, qty, price };
+    return { r, cat, item, qty, price, a: purchaseAmounts({ ...r, quantity: qty, unit_price: price }, `${label}: `) };
   });
-  requireFunds(account, entry_date, round2(prepared.reduce((s, p) => s + entryAmounts(p.qty, p.price, p.r.taxable).total, 0)));
+  requireFunds(account, entry_date, round2(prepared.reduce((s, p) => s + p.a.total, 0)));
 
   const created = [];
   configDb.transaction(() => {
@@ -203,10 +222,12 @@ app.post('/api/entries', wrap((req, res) => {
   // only when it was bought in the item's usual unit (a monthly electricity bill must not
   // replace the yearly electricity amount).
   const setPrice = configDb.prepare('UPDATE items SET default_price = ? WHERE id = ?');
+  const setTax = configDb.prepare('UPDATE items SET default_tax = ? WHERE id = ?');
   const setUnitPrice = configDb.prepare('UPDATE items SET default_price = ?, default_unit = ? WHERE id = ?');
   configDb.transaction(() => {
     for (const p of prepared) {
       if (!p.item?.id) continue;
+      setTax.run(p.a.taxable, p.item.id);
       const unit = clean(p.r.unit);
       const usual = clean(p.item.default_unit);
       if (!usual && unit) setUnitPrice.run(round2(p.price), unit, p.item.id);
@@ -218,8 +239,8 @@ app.post('/api/entries', wrap((req, res) => {
   budgetDb.transaction(() => {
     for (const p of prepared) {
       const { lastInsertRowid } = ins.run(entry_date, period, p.cat.id, p.cat.name, p.item.id, p.item.name,
-        p.qty, clean(p.r.unit) || null, round2(p.price), p.r.taxable ? 1 : 0,
-        entryAmounts(p.qty, p.price, p.r.taxable).total, clean(p.r.note) || null, account);
+        p.qty, clean(p.r.unit) || null, round2(p.price), p.a.taxable, p.a.discount, p.a.tax_waived,
+        p.a.tax_saved, p.a.total, clean(p.r.note) || null, account);
       ids.push(lastInsertRowid);
     }
     // Everything saved together is one slip.
@@ -246,18 +267,19 @@ app.post('/api/returns', wrap((req, res) => {
     if (!(quantity > 0)) throw bad(`${e.item_name}: quantity to return must be more than 0.`);
     if (quantity > left) throw bad(`${e.item_name}: only ${left} left to return.`);
     if (return_date < e.entry_date) throw bad(`The refund date cannot be before the purchase (${e.entry_date}).`);
-    return { e, quantity, refund: refundFor(e, quantity) };
+    return { e, quantity, back: returnAmounts(e, quantity) };
   });
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, total, note, return_of, account_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, discount, tax_waived, tax_saved, total, note, return_of, account_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   budgetDb.transaction(() => {
-    const ids = prepared.map(({ e, quantity, refund }) => ins.run(return_date, e.period, e.category_id, e.category_name,
-      e.item_id, e.item_name, -quantity, e.unit, e.unit_price, e.taxable, -refund, clean(note) || null, e.id, account).lastInsertRowid);
+    const ids = prepared.map(({ e, quantity, back }) => ins.run(return_date, e.period, e.category_id, e.category_name,
+      e.item_id, e.item_name, -quantity, e.unit, e.unit_price, e.taxable,
+      -back.discount, -back.tax_waived, -back.tax_saved, -back.total, clean(note) || null, e.id, account).lastInsertRowid);
     const setSlip = budgetDb.prepare('UPDATE entries SET slip_id = ? WHERE id = ?');
     ids.forEach((id) => setSlip.run(ids[0], id));
   })();
-  res.status(201).json({ saved: prepared.length, refund: round2(prepared.reduce((s, p) => s + p.refund, 0)) });
+  res.status(201).json({ saved: prepared.length, refund: round2(prepared.reduce((s, p) => s + p.back.total, 0)) });
 }));
 
 app.put('/api/entries/:id', wrap((req, res) => {
@@ -276,15 +298,16 @@ app.put('/api/entries/:id', wrap((req, res) => {
   const qty = Number(n.quantity), price = round2(n.unit_price);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
   if (!(qty > 0) || !(Number(n.unit_price) > 0)) throw bad('Quantity and price must be more than 0.');
+  const a = purchaseAmounts({ ...n, quantity: qty, unit_price: price });
   if (cur.returned_qty > 0) {
-    if (qty !== cur.quantity || price !== cur.unit_price || !!n.taxable !== !!cur.taxable) {
-      throw bad('This item has a return. Delete the return first to change the quantity, price or tax.');
+    if (qty !== cur.quantity || price !== cur.unit_price || a.taxable !== cur.taxable || a.discount !== cur.discount || a.tax_waived !== cur.tax_waived) {
+      throw bad('This item has a return. Delete the return first to change the quantity, price, discount or tax.');
     }
     if (n.entry_date > cur.first_return) throw bad(`The purchase date cannot be after its return (${cur.first_return}).`);
   }
-  keepFunded(budgetDb, () => budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, total=?, note=?, account_id=? WHERE id=?`)
+  keepFunded(budgetDb, () => budgetDb.prepare(`UPDATE entries SET entry_date=?, period=?, quantity=?, unit=?, unit_price=?, taxable=?, discount=?, tax_waived=?, tax_saved=?, total=?, note=?, account_id=? WHERE id=?`)
     .run(n.entry_date, n.period === 'yearly' ? 'yearly' : 'monthly', qty, clean(n.unit) || null, price,
-      n.taxable ? 1 : 0, entryAmounts(qty, price, n.taxable).total, clean(n.note) || null, account, cur.id));
+      a.taxable, a.discount, a.tax_waived, a.tax_saved, a.total, clean(n.note) || null, account, cur.id));
   res.json(budgetDb.prepare('SELECT * FROM entries WHERE id = ?').get(cur.id));
 }));
 

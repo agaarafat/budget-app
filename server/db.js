@@ -63,6 +63,11 @@ if (configDb.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
   })();
 }
 
+// The tax choice used the last time the item was bought, filled in the next time.
+if (!configDb.prepare('PRAGMA table_info(items)').all().some((c) => c.name === 'default_tax')) {
+  configDb.exec('ALTER TABLE items ADD COLUMN default_tax INTEGER NOT NULL DEFAULT 0');
+}
+
 // Savings goals, your budget plan, income sources
 configDb.exec(`
   CREATE TABLE IF NOT EXISTS goals (
@@ -216,9 +221,18 @@ for (const table of ['entries', 'income']) {
   budgetDb.exec(`CREATE INDEX IF NOT EXISTS ix_${table}_account ON ${table}(account_id)`);
 }
 
-// 1 = GST/QST applies. The entry's total includes the tax; unit_price stays before tax.
+// Above 0 = GST/QST applies. The entry's total includes the tax; unit_price stays before tax.
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'taxable')) {
   budgetDb.exec('ALTER TABLE entries ADD COLUMN taxable INTEGER NOT NULL DEFAULT 0');
+}
+
+// taxable says which taxes were charged (see TAX_CHOICES in shared/tax.js). discount is taken off before
+// tax, tax_waived is extra tax taken off, and tax_saved is all the tax that was not charged.
+// All three are negative on a return.
+for (const col of ['discount', 'tax_waived', 'tax_saved']) {
+  if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === col)) {
+    budgetDb.exec(`ALTER TABLE entries ADD COLUMN ${col} REAL NOT NULL DEFAULT 0`);
+  }
 }
 
 // A return is an entry with a negative quantity and total; return_of is the id of the purchase.

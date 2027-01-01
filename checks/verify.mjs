@@ -1,4 +1,5 @@
 // Independent math + validation check for the budget app. Usage: node verify.mjs http://localhost:3001
+import { spreadBill, entryAmounts } from '../shared/tax.js';
 const B = process.argv[2] + '/api', J = { 'content-type': 'application/json' };
 const call = async (m, u, b) => { const r = await fetch(B + u, { method: m, headers: J, body: b ? JSON.stringify(b) : undefined }); return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }; };
 const must = async (m, u, b) => { const r = await call(m, u, b); if (!r.ok) throw new Error(`${m} ${u} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
@@ -156,6 +157,41 @@ await expectErr('returning a return', 'POST', '/returns', give(ret, 1, '2030-02-
 check('editing a return keeps its amount', (await must('PUT', `/entries/${ret.id}`, { note: 'store credit', quantity: 9 })).total, -459.9);
 await must('DELETE', `/entries/${ret.id}`);
 check('deleting a return makes the items returnable again', 10 - (await must('GET', '/entries?from=2030-01-10&to=2030-01-10'))[0].returned_qty, 4);
+
+// ---- discounts and partly waived tax ----
+const [dia, off, hand] = await buy('2032-01-10', [taxRow(1, 41.99, 2), { ...taxRow(1, 100, 1), discount: 20 }, { ...taxRow(1, 100, 1), tax_waived: 5 }]);
+check('GST only: 41.99 + 2.10', dia.total, 44.09);
+check('GST only: the QST counts as waived', dia.tax_saved, 4.19);
+check('QST only: 100 + 9.98', (await buy('2032-02-10', [taxRow(1, 100, 3)]))[0].total, 109.98);
+check('a discount comes off before tax (80 + 4 + 7.98)', off.total, 91.98);
+check('a discount is not waived tax', off.tax_saved, 0);
+check('waived tax comes off the tax (114.98 - 5)', hand.total, 109.98);
+check('last price paid stays before the discount', (await must('GET', '/config')).items.find((x) => x.name === 'Toys').default_price, 100);
+check('the tax choice is remembered', (await must('GET', '/config')).items.find((x) => x.name === 'Toys').default_tax, 3);
+const jan32 = (await must('GET', '/dashboard?year=2032&month=1')).totals;
+check('dashboard: discounts', jan32.discount, 20);
+check('dashboard: tax waived', jan32.taxWaived, 9.19);
+check('dashboard: spending is what was paid', jan32.spent, 44.09 + 91.98 + 109.98);
+check('dashboard: added up for the year', jan32.notPaidYear, 20 + 9.19 + 5);
+check('editing the price keeps the discount (180 + 9 + 17.96)', (await must('PUT', `/entries/${off.id}`, { unit_price: 200 })).total, 206.96);
+await expectErr('a discount above the price', 'POST', '/entries', { entry_date: '2032-01-11', rows: [{ ...taxRow(1, 10, 0), discount: 10.01 }] });
+await expectErr('a negative discount', 'POST', '/entries', { entry_date: '2032-01-11', rows: [{ ...taxRow(1, 10, 0), discount: -1 }] });
+await expectErr('waiving more than the tax', 'POST', '/entries', { entry_date: '2032-01-11', rows: [{ ...taxRow(1, 100, 2), tax_waived: 5.01 }] });
+const [part] = await buy('2033-01-10', [{ ...taxRow(3, 10, 2), discount: 1, tax_waived: 0.5 }]);
+check('discount, GST only and waived tax together (29 + 1.45 - 0.50)', part.total, 29.95);
+let back3 = (await must('POST', '/returns', give(part, 1, '2033-02-01'))).refund;
+await expectErr('changing the discount of a returned purchase', 'PUT', `/entries/${part.id}`, { discount: 2 });
+for (let i = 0; i < 2; i++) back3 += (await must('POST', '/returns', give(part, 1, '2033-02-01'))).refund;
+check('returns of a discounted item add up to what was paid', back3, 29.95);
+const y33 = (await must('GET', '/dashboard?year=2033')).totals;
+check('everything returned: discounts net to 0', y33.discount, 0);
+check('everything returned: waived tax nets to 0', y33.taxWaived, 0);
+const bill = spreadBill([taxRow(1, 33.33, 1), taxRow(1, 33.33, 0), { ...taxRow(1, 33.34, 2), discount: 3.34 }], 10, 1);
+check('a bill discount is split without losing a cent', bill.reduce((s, r) => s + r.discount, 0), 13.34);
+check('waived tax on a bill is split without losing a cent', bill.reduce((s, r) => s + r.tax_waived, 0), 1);
+check('untaxed rows get no waived tax', bill[1].tax_waived, 0);
+const free = spreadBill([taxRow(1, 10, 1), taxRow(2, 5, 1)], 20, 0);
+check('a discount of the whole bill leaves 0', free.reduce((s, r) => s + entryAmounts(r).total, 0), 0);
 
 // ---- accounts: balances, statements and transfers ----
 const acct = (name, type, opening_balance, start_date = '2031-01-01') => must('POST', '/accounts', { name, type, opening_balance, start_date });

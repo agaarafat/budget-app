@@ -76,6 +76,12 @@ export default function Dashboard({ goTo }) {
         <Kpi title="Left over" value={t.net} prev={d.previous.net} prevLabel={prevLabel} goodWhenUp
           sub="income − spent − saved" negativeIsBad />
         <div className="kpi">
+          <span className="kpi-title">Discounts and waived tax</span>
+          <strong className="kpi-value">{money(t.notPaid)}</strong>
+          <span className="kpi-sub">{money(t.discount)} discounts · {money(t.taxWaived)} tax</span>
+          <span className="kpi-sub muted">{view === 'month' && `${money(t.notPaidYear)} in ${year} · `}{money(t.notPaidAllTime)} all time</span>
+        </div>
+        <div className="kpi">
           <span className="kpi-title">{view === 'month' ? 'Monthly' : 'Yearly'} budget gap</span>
           {!hasBudget ? (
             <><strong className="kpi-value muted">—</strong>
@@ -180,6 +186,29 @@ export default function Dashboard({ goTo }) {
           ))}
         </Panel>
 
+        <Panel title={`Discounts and waived tax · ${year}`} wide
+          note="What you did not have to pay. It is already left out of your spending, so it does not change the money left over. Returned items are taken off."
+          table={<SimpleTable head={['Month', 'Discounts', 'Tax waived', 'Total', 'Total so far this year']}
+            rows={d.months.map((m) => [MONTHS[m.month - 1], money(m.discount), money(m.taxWaived), money(m.notPaid), money(m.notPaidSoFar)])} />}>
+          {d.months.every((m) => !m.discount && !m.taxWaived) ? (
+            <p className="muted">None in {year} yet. Enter discounts and choose the tax charged when you add <a onClick={() => goTo('entry')}>spending</a>.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={d.months.map((m) => ({ ...m, name: MONTHS[m.month - 1] }))} stackOffset="sign" maxBarSize={40}
+                margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke={C.grid} />
+                <XAxis dataKey="name" tickLine={false} axisLine={{ stroke: C.axis }} tick={{ fill: C.ink2, fontSize: 12 }} />
+                <YAxis tickFormatter={money} tickLine={false} axisLine={false} tick={{ fill: C.ink2, fontSize: 12 }} width={80} />
+                <ReferenceLine y={0} stroke={C.axis} />
+                <Tooltip content={<NotPaidTip />} cursor={{ fill: 'rgba(0,0,0,0.04)' }} />
+                <Legend iconType="square" wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span style={{ color: C.ink2 }}>{v}</span>} />
+                <Bar isAnimationActive={false} dataKey="discount" name="Discounts" stackId="n" fill={C.discount} stroke="#fff" />
+                <Bar isAnimationActive={false} dataKey="taxWaived" name="Tax waived" stackId="n" fill={C.taxWaived} stroke="#fff" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </Panel>
+
         <Panel title={`Budget vs spent by category · ${label}`} wide
           note={`Only items in your budget, compared with the ${view === 'month' ? 'monthly' : 'yearly'} plan. The table shows each item.`}
           table={<SimpleTable head={['Item', 'Category', 'Budget', 'Spent', 'Gap']}
@@ -251,6 +280,20 @@ function MonthTip({ active, payload, label }) {
         <div key={p.dataKey} className="tip-row"><i className="swatch" style={{ background: p.color }} />{p.name}<span>{money(p.value)}</span></div>
       ))}
       <div className="tip-row total">Left over<span className={m.net < 0 ? 'bad' : ''}>{money(m.net)}</span></div>
+    </div>
+  );
+}
+
+function NotPaidTip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const m = payload[0].payload;
+  return (
+    <div className="tip">
+      <strong>{label}</strong>
+      <div className="tip-row"><i className="swatch" style={{ background: C.discount }} />Discounts<span>{money(m.discount)}</span></div>
+      <div className="tip-row"><i className="swatch" style={{ background: C.taxWaived }} />Tax waived<span>{money(m.taxWaived)}</span></div>
+      <div className="tip-row total">Total<span>{money(m.notPaid)}</span></div>
+      <div className="tip-row small">So far this year<span>{money(m.notPaidSoFar)}</span></div>
     </div>
   );
 }

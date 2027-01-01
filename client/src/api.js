@@ -76,7 +76,7 @@ export const money0 = (n) =>
 
 // Chart colors: first three validated categorical slots + status/diverging steps (dataviz reference palette).
 export const C = {
-  income: '#257de0', spent: '#f47230', saved: '#00b894',
+  income: '#257de0', spent: '#f47230', saved: '#00b894', discount: '#7a5cd6', taxWaived: '#c98500',
   critical: '#dc3c3d', negative: '#ec4647', positive: '#2370cd',
   good: '#006c10', budget: '#a3a3a3', track: '#efefef', grid: '#e7e7e7', axis: '#c2c2c2', ink2: '#666666',
 };

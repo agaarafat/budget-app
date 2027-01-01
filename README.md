@@ -30,9 +30,9 @@ Then open **http://localhost:3001**. Press Ctrl+C in the terminal to stop the ap
 
 | Tab | What you can do |
 |---|---|
-| **Dashboard** | Switch between monthly and yearly views of income, spending, savings, money left over and the budget gap. Compare budget and spending by month, category and item. Every chart can be shown as a table. |
+| **Dashboard** | Switch between monthly and yearly views of income, spending, savings, money left over and the budget gap. Compare budget and spending by month, category and item. See how much you did not have to pay thanks to discounts and waived tax. Every chart can be shown as a table. |
 | **Accounts** | Add your checking, savings, credit card, cash and other accounts with a starting amount. Open one to see its statement with a running balance. Transfer money between accounts. |
-| **Spending** | Record purchases by category, item, quantity, unit and price. Load the whole monthly or yearly list at once, or add new items and categories as you type. Items not in your budget are marked. Tick **GST/QST** on taxable items to add the tax to their total. Under the form, **Return an item** records a refund: choose the slip, then how many you returned. |
+| **Spending** | Record purchases by category, item, quantity, unit and price. Load the whole monthly or yearly list at once, or add new items and categories as you type. Items not in your budget are marked. Choose the tax charged on each item (GST + QST, GST only, QST only or none) and enter discounts per item or for the whole bill. Under the form, **Return an item** records a refund: choose the slip, then how many you returned. |
 | **Income** | Record income from any source. New sources are remembered. Filter by date, edit and delete. |
 | **Savings** | Create goals with a target and an optional date, then add or withdraw money. With a date, the app shows how much to save each month. |
 | **Budgets** | Choose the items you plan to buy, with a quantity and price per month or per year. Totals update as you type, and changes save automatically. |
@@ -83,8 +83,11 @@ A new install comes with common household items and suggested quantities, but no
 - **Left over** = income − spent − saved.
 - **Budget gap** = budget − all spending, including items outside your budget.
 - **Monthly and yearly items:** a monthly item counts 12 times in the yearly budget. A yearly item counts as 1/12 in the monthly budget, so paying a yearly bill can make that month look over budget. The full-year gap evens it out. If you leave the frequency empty, the item counts once in the year.
-- **GST/QST:** when ticked, the total is the price before tax plus GST (5%) and QST (9.975%), each rounded to the cent. For example, 10 × $100 comes to $1,149.75. The dashboard, history and Excel export use totals with tax. Item and budget prices are used as you type them, with no tax added.
-- **Returns:** the refund is worked out from the price paid, including GST/QST if it was charged, and lowers your spending on the refund date, not the purchase date. A month with more refunds than purchases can show negative spending. To change the quantity, price or tax of an item with a return, or to delete it, delete the return first in History.
+- **GST/QST:** with **GST + QST**, the total is the price before tax plus GST (5%) and QST (9.975%), each rounded to the cent. For example, 10 × $100 comes to $1,149.75. The dashboard, history and Excel export use totals with tax. Item and budget prices are used as you type them, with no tax added.
+- **Part of the tax waived:** some products have only one of the two taxes. Choose **GST only** or **QST only** and the other tax counts as waived. The choice is remembered for the next time you buy the item. If the bill has less tax than the form shows and you cannot tell which item it is for, enter the difference in **Other tax waived** at the bottom; it is taken off the QST first. An item with **No tax** does not count as waived tax.
+- **Discounts:** a discount is an amount in dollars for the whole row, taken off before tax. A discount on the whole bill is split over its items by price. The item's last price paid stays the price before the discount.
+- **Discounts and waived tax on the dashboard:** the total for the month or year, and since your first entry. They are already left out of your spending, so they do not change the money left over. Returning an item takes its share off again.
+- **Returns:** the refund is worked out from the price paid, including its discount and the GST/QST charged, and lowers your spending on the refund date, not the purchase date. A month with more refunds than purchases can show negative spending. To change the quantity, price, discount or tax of an item with a return, or to delete it, delete the return first in History.
 - **Accounts:** a balance is the starting amount plus income, refunds and transfers in, minus spending and transfers out. The starting amount is what you had at the beginning of the start date, so entries dated earlier do not change the balance. For a credit card you enter what you owe; a transfer to the card pays it down. Once you have an account, new spending, returns and income need one. Only a credit card can go below zero: any other account must have enough money for a payment or transfer. Transfers are never spending or income, and savings goals do not move money between accounts.
 - **Outside the budget:** spending on any item that is not in your budget plan. An item you remove from the item list also counts as outside the budget.
 - **Last price paid:** this becomes the item's default price when you buy it in its usual unit. The forms and shopping list use it right away.
@@ -99,7 +102,7 @@ The workbook has eleven sheets, with live formulas for the main totals:
 | Sheet | Contents |
 |---|---|
 | **Summary** | Income, spending, savings, money left over and budget gap |
-| **Entries** | Each purchase and return with its GST and QST, whether it is in the budget, and its current category |
+| **Entries** | Each purchase and return with its GST, QST, discount and waived tax, whether it is in the budget, and its current category |
 | **By Category** / **By Month** | Spending totals |
 | **Item List** | Items with their default quantities, units and prices |
 | **Income** / **Savings** | Income, savings activity and goals |
@@ -161,7 +164,7 @@ server/
 client/src/    React interface, with one file per tab
 docs/screenshots/ images used in this README
 shared/
-  tax.js       GST/QST rates and totals, used by the server and the interface
+  tax.js       GST/QST rates, discounts and totals, used by the server and the interface
 scripts/
   update.mjs   gets the latest version of main, used by start.bat
   reset-login.mjs removes a forgotten password
