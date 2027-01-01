@@ -57,11 +57,12 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     const r = i + 2;
     const a = entryAmounts(e);
     const tax = (rate, only) => `IF(OR(L${r}="Yes",L${r}="${only}"),ROUND((ROUND(E${r}*G${r},2)-R${r})*${rate},2),0)`;
-    // Tax waived by hand cannot be worked out from the other columns, so that row has plain amounts.
-    const cell = (formula, result) => (e.tax_waived ? result : { formula, result });
+    // Tax waived by hand, and the cent that makes a bill add up, cannot be worked out from the other
+    // columns, so those amounts are plain.
+    const cell = (formula, result, round) => (e.tax_waived || round ? result : { formula, result });
     ws.addRow({ ...e, type: e.return_of ? 'Return' : 'Purchase', taxed: ['No', 'Yes', 'GST only', 'QST only'][taxCode(e.taxable)],
-      gst: cell(tax(GST_RATE, 'GST only'), a.gst),
-      qst: cell(tax(QST_RATE, 'QST only'), a.qst),
+      gst: cell(tax(GST_RATE, 'GST only'), a.gst, e.gst_round),
+      qst: cell(tax(QST_RATE, 'QST only'), a.qst, e.qst_round),
       // The last return of a purchase can differ by a cent to match what was paid; keep it as saved.
       total: Math.abs(a.total - e.total) < 0.005 ? { formula: `ROUND(E${r}*G${r},2)-R${r}+M${r}+N${r}`, result: e.total } : e.total });
   });

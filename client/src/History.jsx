@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, money } from './api.js';
 import AccountSelect from './AccountSelect.jsx';
-import { entryAmounts, TAX_CHOICES, taxLabel } from '../../shared/tax.js';
+import { entryAmounts, roundBill, TAX_CHOICES, taxLabel } from '../../shared/tax.js';
 
 const now = new Date();
 const ym = (d) => d.toLocaleDateString('en-CA').slice(0, 7);
@@ -66,6 +66,11 @@ export default function History({ config }) {
 
   // The amounts of a return, or of a purchase with a return, stay as they are.
   const locked = (r) => !!r.return_of || r.returned_qty > 0;
+  // Total of the entry being edited, with the tax worked out on its whole slip as the server does.
+  const editTotal = () => {
+    const slip = rows.filter((r) => r.slip_id === editing.slip_id && !r.return_of).map((r) => (r.id === editing.id ? editing : r));
+    return entryAmounts(roundBill(slip, locked).find((r) => r.id === editing.id)).total;
+  };
   const tag = (r) => (r.return_of ? <span className="outside-tag" title={`Bought ${r.purchase_date}`}>return</span>
     : r.returned_qty > 0 && <span className="outside-tag">{r.returned_qty >= r.quantity ? 'returned' : `${r.returned_qty} returned`}</span>);
 
@@ -85,7 +90,7 @@ export default function History({ config }) {
         {TAX_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select>
         {editing.taxable > 0 && <label className="muted">Other tax waived <input className="num" type="number" min="0" step="0.01" disabled={locked(r)}
           value={editing.tax_waived} onChange={(e) => setEditing({ ...editing, tax_waived: e.target.value })} /></label>}</td>
-      <td className="num">{money(locked(r) ? r.total : entryAmounts(editing).total)}</td>
+      <td className="num">{money(locked(r) ? r.total : editTotal())}</td>
       <td><AccountSelect accounts={config.accounts} value={editing.account_id} current={{ id: r.account_id, name: r.account_name }}
         onChange={(v) => setEditing({ ...editing, account_id: v })} /></td>
       <td><input value={editing.note || ''} onChange={(e) => setEditing({ ...editing, note: e.target.value })} /></td>

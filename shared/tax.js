@@ -11,20 +11,21 @@ export const taxLabel = (v) => TAX_CHOICES[taxCode(v)][1];
 const cents = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100);
 const rate = (amount, r) => Math.round((amount * Math.round(r * 100000)) / 100000);
 
-// Amounts for one entry: { quantity, unit_price, taxable, discount, tax_waived }.
-// The discount comes off before tax. Each tax is worked out on what is left and rounded to the cent,
-// as on a receipt. tax_waived is an extra amount taken off the tax, QST first. tax_saved is all the
+// Amounts for one entry: { quantity, unit_price, taxable, discount, tax_waived, gst_round, qst_round }.
+// The discount comes off before tax. Each tax is worked out on what is left and rounded to the cent.
+// gst_round and qst_round are the cent added or taken off so the bill adds up (see roundBill). tax_waived is an extra amount taken off the tax, QST first. tax_saved is all the
 // tax not charged on a taxed item: the GST or QST that did not apply, plus tax_waived.
 // Integer cents keep exact half-cents from rounding the wrong way.
 // A negative quantity (a return) gives the same amounts, negative.
-export function entryAmounts({ quantity, unit_price, taxable, discount, tax_waived }) {
+export function entryAmounts({ quantity, unit_price, taxable, discount, tax_waived, gst_round, qst_round }) {
   const qty = Number(quantity) || 0;
   const code = taxCode(taxable);
   const gross = cents(Math.abs(qty) * (cents(unit_price) / 100));
   const off = Math.min(gross, Math.abs(cents(discount)));
   const subtotal = gross - off;
-  const fullGst = code ? rate(subtotal, GST_RATE) : 0;
-  const fullQst = code ? rate(subtotal, QST_RATE) : 0;
+  const sign = qty < 0 ? -1 : 1;
+  const fullGst = code ? Math.max(0, rate(subtotal, GST_RATE) + (code === 3 ? 0 : sign * Math.round((gst_round || 0) * 100))) : 0;
+  const fullQst = code ? Math.max(0, rate(subtotal, QST_RATE) + (code === 2 ? 0 : sign * Math.round((qst_round || 0) * 100))) : 0;
   let gst = code === 3 ? 0 : fullGst;
   let qst = code === 2 ? 0 : fullQst;
   const waived = Math.min(gst + qst, Math.abs(cents(tax_waived)));
@@ -50,13 +51,34 @@ function split(amount, weights) {
   });
 }
 
+// A store works out each tax once on the whole bill, so rounding it on every item can be a cent or
+// more off. This sets gst_round and qst_round on the rows that were rounded the most, so the items
+// add up to the bill. Rows where locked(row) is true keep what they have.
+export function roundBill(rows, locked = () => false) {
+  const out = rows.map((r) => (locked(r) ? { ...r } : { ...r, gst_round: 0, qst_round: 0 }));
+  for (const [key, r, notCharged] of [['gst_round', GST_RATE, 3], ['qst_round', QST_RATE, 2]]) {
+    const taxed = out.filter((e) => taxCode(e.taxable) && taxCode(e.taxable) !== notCharged)
+      .map((e) => ({ e, base: cents(entryAmounts(e).subtotal) }));
+    let diff = rate(taxed.reduce((s, x) => s + x.base, 0), r)
+      - taxed.reduce((s, x) => s + rate(x.base, r) + Math.round((x.e[key] || 0) * 100), 0);
+    const step = Math.sign(diff);
+    const missing = (x) => step * (x.base * r - rate(x.base, r)); // how far its own rounding was off
+    for (const x of taxed.filter((y) => !locked(y.e)).sort((a, b) => missing(b) - missing(a))) {
+      if (!diff) break;
+      x.e[key] = step / 100;
+      diff -= step;
+    }
+  }
+  return out;
+}
+
 // Adds a discount and waived tax for the whole bill to its rows: the discount by price, the waived
 // tax by the tax charged. Each row keeps its share, so returns and category totals stay right.
 export function spreadBill(rows, billDiscount, billWaived) {
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   const prices = rows.map((r) => cents(entryAmounts(r).subtotal));
   const offs = split(Math.min(cents(billDiscount), sum(prices)), prices);
-  const discounted = rows.map((r, i) => ({ ...r, discount: (cents(r.discount) + offs[i]) / 100 }));
+  const discounted = roundBill(rows.map((r, i) => ({ ...r, discount: (cents(r.discount) + offs[i]) / 100 })));
   const taxes = discounted.map((r) => cents(entryAmounts(r).tax));
   const waived = split(Math.min(cents(billWaived), sum(taxes)), taxes);
   return discounted.map((r, i) => ({ ...r, tax_waived: waived[i] / 100 }));
