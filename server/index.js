@@ -33,7 +33,7 @@ app.get('/api/config', wrap((req, res) => {
     items: configDb.prepare('SELECT * FROM items WHERE active = 1 ORDER BY name').all(),
     units: configDb.prepare('SELECT name FROM units ORDER BY name').all().map((u) => u.name),
     budget_item_ids: [...budgetItemIds()],
-    accounts: activeAccounts().map(({ id, name, type }) => ({ id, name, type })),
+    accounts: activeAccounts().map(({ id, name, type, start_date }) => ({ id, name, type, start_date })),
     backup_error: backupError(),
   });
 }));
@@ -301,6 +301,30 @@ app.post('/api/returns', wrap((req, res) => {
     ids.forEach((id) => setSlip.run(ids[0], id));
   })();
   res.status(201).json({ saved: prepared.length, refund: round2(prepared.reduce((s, p) => s + p.back.total, 0)) });
+}));
+
+// Money back for a purchase that is not in the app. Saved as a return of 1 with the whole amount, tax
+// included. The item's usual price and tax stay as they are.
+app.post('/api/refunds', wrap((req, res) => {
+  const { return_date, category_id, item_id, note } = req.body;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(return_date || '')) throw bad('A valid refund date is required.');
+  const cat = configDb.prepare('SELECT * FROM categories WHERE id = ?').get(category_id ?? null);
+  if (!cat) throw bad('Choose a category.');
+  const name = clean(req.body.new_item_name);
+  let item = item_id === 'other' ? null : configDb.prepare('SELECT * FROM items WHERE id = ? AND category_id = ?').get(item_id ?? null, cat.id);
+  if (item_id === 'other' ? !name : !item) throw bad(item_id === 'other' ? 'Type the new item name.' : 'Choose an item.');
+  const amount = round2(req.body.amount);
+  if (!(amount > 0)) throw bad('Enter the amount you got back.');
+  const account = requireAccount(req.body.account_id);
+  item ??= upsertItem({ category_id: cat.id, name, frequency: 'other' });
+  budgetDb.transaction(() => {
+    const { lastInsertRowid: id } = budgetDb.prepare(`INSERT INTO entries
+      (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit_price, total, note, return_of, account_id)
+      VALUES (?, 'monthly', ?, ?, ?, ?, -1, ?, ?, ?, -1, ?)`)
+      .run(return_date, cat.id, cat.name, item.id, item.name, amount, -amount, clean(note) || null, account);
+    budgetDb.prepare('UPDATE entries SET slip_id = id WHERE id = ?').run(id);
+  })();
+  res.status(201).json({ refund: amount });
 }));
 
 app.put('/api/entries/:id', wrap((req, res) => {

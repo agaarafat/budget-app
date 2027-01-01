@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
 import AccountSelect from './AccountSelect.jsx';
+import RefundNoSlip from './RefundNoSlip.jsx';
 import { refundFor, qtyLeft, taxLabel } from '../../shared/tax.js';
 
 // Record money back for items on a saved slip. Shown under the spending form.
-export default function Returns({ active, config }) {
+export default function Returns({ active, config, reloadConfig }) {
+  const [noSlip, setNoSlip] = useState(false); // the purchase is not in the app
   const [entries, setEntries] = useState([]);
   const [find, setFind] = useState('');
   const [slipId, setSlipId] = useState('');
@@ -62,6 +64,11 @@ export default function Returns({ active, config }) {
   return (
     <section className="card returns">
       <h3>Return an item</h3>
+      <div className="seg">
+        <button className={noSlip ? '' : 'on'} aria-pressed={!noSlip} onClick={() => setNoSlip(false)}>From a slip</button>
+        <button className={noSlip ? 'on' : ''} aria-pressed={noSlip} onClick={() => setNoSlip(true)}>Refund without a slip</button>
+      </div>
+      {noSlip ? <RefundNoSlip config={config} reloadConfig={reloadConfig} /> : <>
       <p className="muted small">Choose the slip the item was bought on, then enter how many you returned. The refund lowers your spending on the refund date.</p>
       <div className="toolbar">
         <label>Refund date <input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
@@ -114,6 +121,7 @@ export default function Returns({ active, config }) {
         </>
       )}
       {msg && <div className={`banner ${msg.type}`}>{msg.text}</div>}
+      </>}
     </section>
   );
 }
