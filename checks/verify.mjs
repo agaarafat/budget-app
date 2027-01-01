@@ -25,10 +25,15 @@ const plan = [
   { n: 'Electricity', q: 1, p: 1000, f: 'yearly' },
   { n: 'Kitchen Tissues', q: 1, p: 25, f: 'yearly' },
   { n: 'Home Rent / Expenses', q: 12, p: 1000, f: 'yearly' },
+  { n: 'Winter Boots', q: 3, p: 40.01, f: '' },               // no frequency: counted once in the year
 ];
 await must('POST', '/budget-items', { rows: plan.map((x) => ({ item_id: item(x.n).id, quantity: x.q, unit_price: x.p, frequency: x.f })) });
 const yearly = plan.reduce((s, x) => { const a = cents(x.q * x.p) / 100; return s + (x.f === 'monthly' ? a * 12 : a); }, 0);
 const bi = await must('GET', '/budget-items');
+const boots = bi.find((b) => b.item_name === 'Winter Boots');
+check('an empty frequency stays empty', boots.frequency === '' ? 1 : 0, 1);
+const boots2 = (await must('PUT', `/budget-items/${boots.id}`, { ...boots, note: 'x' })).find((b) => b.id === boots.id);
+check('an empty frequency stays empty after an edit', boots2.frequency === '' ? 1 : 0, 1);
 check('yearly budget (API sum)', bi.reduce((s, b) => s + b.yearlyExact, 0), yearly);
 
 // ---- spending: Feb and Mar, with an outside-budget item and decimal qty ----

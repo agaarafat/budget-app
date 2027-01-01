@@ -79,7 +79,7 @@ configDb.exec(`
     quantity   REAL NOT NULL DEFAULT 1,
     unit       TEXT,
     unit_price REAL NOT NULL DEFAULT 0,
-    frequency  TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly','yearly')),
+    frequency  TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly','yearly','')),  -- '' = no frequency
     note       TEXT
   );
   -- Checking, savings, credit cards, cash. Money owed is negative.
@@ -95,6 +95,24 @@ configDb.exec(`
     name TEXT PRIMARY KEY COLLATE NOCASE
   );
 `);
+// Budgets made before the frequency could be left empty: SQLite cannot change a CHECK, so copy the table.
+if (!configDb.prepare("SELECT sql FROM sqlite_master WHERE name = 'budget_items'").get().sql.includes("'yearly','')")) {
+  configDb.transaction(() => configDb.exec(`
+    CREATE TABLE budget_items_new (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      item_id    INTEGER NOT NULL UNIQUE REFERENCES items(id),
+      quantity   REAL NOT NULL DEFAULT 1,
+      unit       TEXT,
+      unit_price REAL NOT NULL DEFAULT 0,
+      frequency  TEXT NOT NULL DEFAULT 'monthly' CHECK (frequency IN ('monthly','yearly','')),
+      note       TEXT
+    );
+    INSERT INTO budget_items_new (id, item_id, quantity, unit, unit_price, frequency, note)
+      SELECT id, item_id, quantity, unit, unit_price, frequency, note FROM budget_items;
+    DROP TABLE budget_items;
+    ALTER TABLE budget_items_new RENAME TO budget_items;
+  `))();
+}
 if (configDb.prepare('SELECT COUNT(*) AS n FROM income_sources').get().n === 0) {
   const ins = configDb.prepare('INSERT INTO income_sources (name) VALUES (?)');
   ['Salary', 'Uber', 'Rental income', 'Child benefit', 'Other'].forEach((s) => ins.run(s));
