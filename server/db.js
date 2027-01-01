@@ -235,6 +235,13 @@ for (const col of ['discount', 'tax_waived', 'tax_saved']) {
   }
 }
 
+// The cent added to or taken off a tax so the slip's items add up to the tax on the whole bill.
+for (const col of ['gst_round', 'qst_round']) {
+  if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === col)) {
+    budgetDb.exec(`ALTER TABLE entries ADD COLUMN ${col} REAL NOT NULL DEFAULT 0`);
+  }
+}
+
 // A return is an entry with a negative quantity and total; return_of is the id of the purchase.
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'return_of')) {
   budgetDb.exec('ALTER TABLE entries ADD COLUMN return_of INTEGER');

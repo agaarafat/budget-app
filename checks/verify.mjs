@@ -119,7 +119,8 @@ check('filtered slip still reports its full size', fishOnly[0].slip_items, 3);
 
 // ---- GST/QST: 5% + 9.975%, each rounded to the cent ----
 const taxRow = (q, p, taxable) => ({ category_id: item('Toys').category_id, item_id: item('Toys').id, quantity: q, unit: item('Toys').default_unit, unit_price: p, taxable });
-await must('POST', '/entries', { entry_date: '2029-01-05', period: 'monthly', rows: [taxRow(10, 100, true), taxRow(10, 100, false), taxRow(1, 20, true), taxRow(3, 0.1, true)] });
+await must('POST', '/entries', { entry_date: '2029-01-05', period: 'monthly', rows: [taxRow(10, 100, true), taxRow(10, 100, false)] });
+for (const r of [taxRow(1, 20, true), taxRow(3, 0.1, true)]) await must('POST', '/entries', { entry_date: '2029-01-05', period: 'monthly', rows: [r] });
 const taxed = await must('GET', '/entries?from=2029-01-01&to=2029-01-31');
 check('10 x 100 with GST/QST', taxed[0].total, 1149.75);
 check('10 x 100 without GST/QST', taxed[1].total, 1000);
@@ -173,7 +174,7 @@ check('dashboard: discounts', jan32.discount, 20);
 check('dashboard: tax waived', jan32.taxWaived, 9.19);
 check('dashboard: spending is what was paid', jan32.spent, 44.09 + 91.98 + 109.98);
 check('dashboard: added up for the year', jan32.notPaidYear, 20 + 9.19 + 5);
-check('editing the price keeps the discount (180 + 9 + 17.96)', (await must('PUT', `/entries/${off.id}`, { unit_price: 200 })).total, 206.96);
+check('editing the price keeps the discount (180 + 9 + 17.95, a cent less so the bill adds up)', (await must('PUT', `/entries/${off.id}`, { unit_price: 200 })).total, 206.95);
 await expectErr('a discount above the price', 'POST', '/entries', { entry_date: '2032-01-11', rows: [{ ...taxRow(1, 10, 0), discount: 10.01 }] });
 await expectErr('a negative discount', 'POST', '/entries', { entry_date: '2032-01-11', rows: [{ ...taxRow(1, 10, 0), discount: -1 }] });
 await expectErr('waiving more than the tax', 'POST', '/entries', { entry_date: '2032-01-11', rows: [{ ...taxRow(1, 100, 2), tax_waived: 5.01 }] });
@@ -192,6 +193,29 @@ check('waived tax on a bill is split without losing a cent', bill.reduce((s, r) 
 check('untaxed rows get no waived tax', bill[1].tax_waived, 0);
 const free = spreadBill([taxRow(1, 10, 1), taxRow(2, 5, 1)], 20, 0);
 check('a discount of the whole bill leaves 0', free.reduce((s, r) => s + entryAmounts(r).total, 0), 0);
+
+// ---- tax rounded on the whole bill, like a store ----
+const sumT = (l) => l.reduce((s, r) => s + r.total, 0);
+const costco = await buy('2034-01-10', [taxRow(1, 46.99, 2), taxRow(1, 24.99, 1), { ...taxRow(1, 27.99, 1), discount: 6 }]);
+check('bill of 3 items (93.97 + 4.70 + 4.69)', sumT(costco), 103.36);
+check('each item is within a cent of its own tax', costco.every((r) => Math.abs(r.total - entryAmounts({ ...r, gst_round: 0, qst_round: 0 }).total) < 0.011) ? 1 : 0, 1);
+const slip34 = () => must('GET', '/entries?from=2034-01-10&to=2034-01-10');
+await must('PUT', `/entries/${costco[0].id}`, { taxable: 3 });
+await must('PUT', `/entries/${costco[1].id}`, { taxable: 3, unit_price: 25 });
+await must('PUT', `/entries/${costco[2].id}`, { taxable: 3, unit_price: 28 });
+check('edited to QST only (93.99 + 9.38)', sumT(await slip34()), 103.37);
+await must('PUT', `/entries/${costco[0].id}`, { taxable: 2 });
+await must('PUT', `/entries/${costco[1].id}`, { taxable: 1, unit_price: 24.99 });
+await must('PUT', `/entries/${costco[2].id}`, { taxable: 1, unit_price: 27.99 });
+check('edited back: the bill adds up again', sumT(await slip34()), 103.36);
+for (const r of await slip34()) await must('POST', '/returns', give(r, 1, '2034-02-01'));
+const y34 = (await must('GET', '/dashboard?year=2034')).totals;
+check('returning every item gives back the whole bill', y34.spent, 0);
+check('returning every item takes back the waived tax', y34.taxWaived, 0);
+const many = await buy('2034-03-10', Array.from({ length: 20 }, () => taxRow(1, 1.1, 1)));
+check('20 small items (22.00 + 1.10 + 2.19)', sumT(many), 25.29);
+await must('DELETE', `/entries/${many[0].id}`);
+check('deleting an item works the tax out again (20.90 + 1.05 + 2.08)', sumT(await must('GET', '/entries?from=2034-03-10&to=2034-03-10')), 24.03);
 
 // ---- accounts: balances, statements and transfers ----
 const acct = (name, type, opening_balance, start_date = '2031-01-01') => must('POST', '/accounts', { name, type, opening_balance, start_date });
