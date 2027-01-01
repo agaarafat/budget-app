@@ -89,7 +89,11 @@ function totals(year, month) {
   const income = sumBy(budgetDb, 'income', 'income_date', 'amount', from, to);
   const spent = sumBy(budgetDb, 'entries', 'entry_date', 'total', from, to);
   const saved = sumBy(budgetDb, 'contributions', 'contrib_date', 'amount', from, to);
-  return { income: round2(income), spent: round2(spent), saved: round2(saved), net: round2(income - spent - saved) };
+  // Already left out of spent, so these are for information only.
+  const discount = round2(sumBy(budgetDb, 'entries', 'entry_date', 'discount', from, to));
+  const taxWaived = round2(sumBy(budgetDb, 'entries', 'entry_date', 'tax_saved', from, to));
+  return { income: round2(income), spent: round2(spent), saved: round2(saved), net: round2(income - spent - saved),
+    discount, taxWaived, notPaid: round2(discount + taxWaived) };
 }
 
 export function registerFinance(app, wrap, { upsertItem }) {
@@ -322,6 +326,11 @@ export function registerFinance(app, wrap, { upsertItem }) {
         monthsElapsed, budgetToDate, spentToDate, gapToDate: round2((yearlyExact * monthsElapsed) / 12 - spentToDate) },
     };
 
+    // Discounts and waived tax added up since January, and since the first entry.
+    let notPaidSoFar = 0;
+    for (const m of months) { notPaidSoFar = round2(notPaidSoFar + m.notPaid); m.notPaidSoFar = notPaidSoFar; }
+    const notPaidAllTime = round2(budgetDb.prepare('SELECT COALESCE(SUM(discount + tax_saved), 0) AS s FROM entries').get().s);
+
     const budgetTotal = month ? monthlyBudget : yearlyBudget;
     const budgetedSpent = round2(categories.reduce((s, c) => s + c.spent, 0));
     const outsideSpent = round2(outsideByItem.reduce((s, r) => s + r.total, 0));
@@ -344,6 +353,7 @@ export function registerFinance(app, wrap, { upsertItem }) {
     res.json({
       year, month, from, to, years,
       totals: { ...scope, budget: budgetTotal, budgetedSpent, outsideSpent,
+        notPaidYear: notPaidSoFar, notPaidAllTime,
         savingsRate: scope.income > 0 ? round2((scope.saved / scope.income) * 100) : null },
       previous: prev,
       gaps, months, categories, budgetItems: items, outsideItems: outsideByItem.filter((r) => r.total > 0).slice(0, 10),

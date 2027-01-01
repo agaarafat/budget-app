@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
 import AccountSelect, { accountLabel } from './AccountSelect.jsx';
-import { entryAmounts } from '../../shared/tax.js';
+import { entryAmounts, spreadBill, TAX_CHOICES } from '../../shared/tax.js';
 let seq = 0;
-const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', taxable: false, note: '' });
+const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', taxable: 0, discount: '', note: '' });
 
 export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed }) {
   const [date, setDate] = useState(today());
   const [period, setPeriod] = useState('monthly');
   const [account, setAccount] = useState(''); // chosen for every slip, never filled in, so it is not missed
   const [rows, setRows] = useState([blankRow()]);
+  const [bill, setBill] = useState({ discount: '', waived: '' }); // for the whole bill, split over the rows
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
   const [newCat, setNewCat] = useState(null); // row key currently adding a category
@@ -45,6 +46,7 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
       unit: it?.default_unit || row.unit,
       quantity: it?.default_qty ?? row.quantity,
       unit_price: it?.default_price ?? row.unit_price,
+      taxable: it?.default_tax ?? 0, // as charged last time
     });
   };
 
@@ -65,32 +67,41 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
     list.sort((a, b) => (catOrder[a.category_id] - catOrder[b.category_id]) || a.name.localeCompare(b.name));
     const filled = list.map((it) => ({
       ...blankRow(), category_id: String(it.category_id), item_id: String(it.id),
-      quantity: it.default_qty ?? 1, unit: it.default_unit || '', unit_price: it.default_price ?? '',
+      quantity: it.default_qty ?? 1, unit: it.default_unit || '', unit_price: it.default_price ?? '', taxable: it.default_tax ?? 0,
     }));
     const keep = rows.filter((r) => r.item_id);
     setRows([...keep, ...filled]);
     setPeriod(freq);
   };
 
-  const amounts = (r) => entryAmounts(r.quantity, r.unit_price, r.taxable);
-  const sum = (k) => round2(rows.reduce((s, r) => s + amounts(r)[k], 0));
+  // Rows show their own amounts; the discount and waived tax of the whole bill are in the totals below.
+  const used = rows.filter((r) => r.category_id || r.item_id);
+  const sumOf = (list, k) => round2(list.reduce((s, r) => s + entryAmounts(r)[k], 0));
+  const spread = spreadBill(used, bill.discount, bill.waived);
+  const sum = (k) => sumOf(spread, k);
+  const maxDiscount = sumOf(used, 'subtotal');
+  const maxWaived = sumOf(spreadBill(used, bill.discount, 0), 'tax');
   const grand = sum('total');
 
   const save = async () => {
     setMsg(null);
-    const toSave = rows.filter((r) => r.category_id || r.item_id);
-    if (!toSave.length) return setMsg({ type: 'error', text: 'Add at least one item.' });
+    if (!used.length) return setMsg({ type: 'error', text: 'Add at least one item.' });
     const paidFrom = config.accounts?.find((a) => String(a.id) === account);
     if (config.accounts?.length && !paidFrom) return setMsg({ type: 'error', text: 'Choose the account you paid from, at the top of the form.' });
+    const over = used.find((r) => Number(r.discount) < 0 || Number(r.discount) > entryAmounts(r).gross);
+    if (over) return setMsg({ type: 'error', text: `Row ${rows.indexOf(over) + 1}: the discount must be between $0 and the price.` });
+    if (Number(bill.discount) < 0 || Number(bill.discount) > maxDiscount) return setMsg({ type: 'error', text: `The discount on the whole bill must be between $0 and ${money(maxDiscount)}.` });
+    if (Number(bill.waived) < 0 || Number(bill.waived) > maxWaived) return setMsg({ type: 'error', text: `The tax waived must be between $0 and the tax charged, ${money(maxWaived)}.` });
     setSaving(true);
     try {
       const res = await api.saveEntries({
         entry_date: date, period, account_id: account,
-        rows: toSave.map((r) => ({ ...r, unit_price: r.unit_price === '' ? 0 : r.unit_price })),
+        rows: spread.map((r) => ({ ...r, unit_price: r.unit_price === '' ? 0 : r.unit_price })),
       });
       const extra = res.created_items.length ? ` Added to your item list: ${res.created_items.map((i) => i.name).join(', ')}.` : '';
       setMsg({ type: 'ok', text: `Saved ${res.saved} row(s), total ${money(grand)}${paidFrom ? `, paid from ${accountLabel(paidFrom)}` : ''}.${extra}` });
       setRows([blankRow()]);
+      setBill({ discount: '', waived: '' });
       setAccount('');
       reloadConfig(); // saving also updates default prices and units, not just new items
     } catch (e) { setMsg({ type: 'error', text: e.message }); }
@@ -120,7 +131,8 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
           <thead>
             <tr>
               <th>#</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Price / unit</th><th title="GST 5% + QST 9.975%, added to the total">GST/QST</th><th className="num">Total</th><th>Note</th><th />
+              <th className="num">Price / unit</th><th className="num" title="Amount taken off this row, before tax">Discount</th>
+              <th title="GST 5% + QST 9.975%, added to the total">GST/QST</th><th className="num">Total</th><th>Note</th><th />
             </tr>
           </thead>
           <tbody>
@@ -162,12 +174,15 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
                 </td>
                 <td><input className="num" type="number" min="0" step="0.01" value={r.unit_price} placeholder="0.00"
                   onChange={(e) => update(r.key, { unit_price: e.target.value })} /></td>
+                <td><input className="num" type="number" min="0" step="0.01" value={r.discount} placeholder="0.00"
+                  aria-label={`Discount on row ${i + 1}`} onChange={(e) => update(r.key, { discount: e.target.value })} /></td>
                 <td className="tax">
-                  <input type="checkbox" checked={r.taxable} aria-label={`GST/QST applies to row ${i + 1}`}
-                    title="GST/QST applies to this item" onChange={(e) => update(r.key, { taxable: e.target.checked })} />
-                  {r.taxable && <span className="muted">+{money(amounts(r).tax)}</span>}
+                  <select value={r.taxable} aria-label={`Tax charged on row ${i + 1}`} onChange={(e) => update(r.key, { taxable: Number(e.target.value) })}>
+                    {TAX_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+                  </select>
+                  {r.taxable > 0 && <div className="muted">+{money(entryAmounts(r).tax)}{r.taxable > 1 && ` · ${money(entryAmounts(r).tax_saved)} waived`}</div>}
                 </td>
-                <td className="num total">{money(amounts(r).total)}</td>
+                <td className="num total">{money(entryAmounts(r).total)}</td>
                 <td><input value={r.note} placeholder="optional" onChange={(e) => update(r.key, { note: e.target.value })} /></td>
                 <td>
                   <button className="icon" title="Remove row"
@@ -176,27 +191,31 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
               </tr>
             ))}
           </tbody>
-          <tfoot>
-            {rows.some((r) => r.taxable) && (
-              <tr>
-                <td colSpan={10} className="muted tax-sum">
-                  Before tax {money(sum('subtotal'))} · GST (5%) {money(sum('gst'))} · QST (9.975%) {money(sum('qst'))}
-                </td>
-              </tr>
-            )}
-            <tr>
-              <td colSpan={7}><button className="ghost" onClick={() => setRows((rs) => [...rs, blankRow()])}>+ Add row</button></td>
-              <td className="num grand">{money(grand)}</td>
-              <td colSpan={2} />
-            </tr>
-          </tfoot>
         </table>
       </div>
+      <div className="bill">
+        <button className="ghost" onClick={() => setRows((rs) => [...rs, blankRow()])}>+ Add row</button>
+        <span className="spacer" />
+        <label title="A coupon or discount for the whole purchase, taken off before tax">Discount on the whole bill
+          <input className="num" type="number" min="0" step="0.01" placeholder="0.00" value={bill.discount}
+            onChange={(e) => setBill({ ...bill, discount: e.target.value })} /></label>
+        <label title="Use this when the bill has less tax than shown here and you cannot tell which item it is for">Other tax waived
+          <input className="num" type="number" min="0" step="0.01" placeholder="0.00" value={bill.waived}
+            onChange={(e) => setBill({ ...bill, waived: e.target.value })} /></label>
+        <span className="grand">Total {money(grand)}</span>
+      </div>
+      {(sum('tax') > 0 || sum('discount') > 0 || sum('tax_saved') > 0) && (
+        <div className="muted bill-sum">
+          Before tax {money(sum('subtotal'))} · GST (5%) {money(sum('gst'))} · QST (9.975%) {money(sum('qst'))}
+          {sum('discount') > 0 && <> · Discounts {money(sum('discount'))}</>}
+          {sum('tax_saved') > 0 && <> · Tax waived {money(sum('tax_saved'))}</>}
+        </div>
+      )}
       <datalist id="units">{config.units.map((u) => <option key={u} value={u} />)}</datalist>
 
       {msg && <div className={`banner ${msg.type}`}>{msg.text}</div>}
       <div className="actions">
-        <button className="ghost" onClick={() => { setRows([blankRow()]); setAccount(''); }}>Clear</button>
+        <button className="ghost" onClick={() => { setRows([blankRow()]); setBill({ discount: '', waived: '' }); setAccount(''); }}>Clear</button>
         <button className="primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save entries'}</button>
       </div>
     </section>

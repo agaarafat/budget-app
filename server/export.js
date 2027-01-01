@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { GST_RATE, QST_RATE, entryAmounts } from '../shared/tax.js';
+import { GST_RATE, QST_RATE, entryAmounts, taxCode } from '../shared/tax.js';
 
 const MONEY = '"$"#,##0.00';
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } };
@@ -50,21 +50,27 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     { header: 'Type', key: 'type', width: 10 },
     { header: 'Purchase date (returns)', key: 'purchase_date', width: 23 },
     { header: 'Account', key: 'account_name', width: 20 },
+    { header: 'Discount', key: 'discount', width: 12 },
+    { header: 'Tax waived', key: 'tax_saved', width: 12 },
   ];
   entries.forEach((e, i) => {
     const r = i + 2;
-    const a = entryAmounts(e.quantity, e.unit_price, e.taxable);
-    const tax = (rate) => `IF(L${r}="Yes",ROUND(ROUND(E${r}*G${r},2)*${rate},2),0)`;
-    ws.addRow({ ...e, type: e.return_of ? 'Return' : 'Purchase', taxed: e.taxable ? 'Yes' : 'No',
-      gst: { formula: tax(GST_RATE), result: a.gst },
-      qst: { formula: tax(QST_RATE), result: a.qst },
+    const a = entryAmounts(e);
+    const tax = (rate, only) => `IF(OR(L${r}="Yes",L${r}="${only}"),ROUND((ROUND(E${r}*G${r},2)-R${r})*${rate},2),0)`;
+    // Tax waived by hand cannot be worked out from the other columns, so that row has plain amounts.
+    const cell = (formula, result) => (e.tax_waived ? result : { formula, result });
+    ws.addRow({ ...e, type: e.return_of ? 'Return' : 'Purchase', taxed: ['No', 'Yes', 'GST only', 'QST only'][taxCode(e.taxable)],
+      gst: cell(tax(GST_RATE, 'GST only'), a.gst),
+      qst: cell(tax(QST_RATE, 'QST only'), a.qst),
       // The last return of a purchase can differ by a cent to match what was paid; keep it as saved.
-      total: Math.abs(a.total - e.total) < 0.005 ? { formula: `ROUND(E${r}*G${r},2)+M${r}+N${r}`, result: e.total } : e.total });
+      total: Math.abs(a.total - e.total) < 0.005 ? { formula: `ROUND(E${r}*G${r},2)-R${r}+M${r}+N${r}`, result: e.total } : e.total });
   });
   const last = entries.length + 1;
   const taxSum = (col, k) => ({ formula: `SUM(${col}2:${col}${Math.max(last, 2)})`,
-    result: entries.reduce((s, e) => s + entryAmounts(e.quantity, e.unit_price, e.taxable)[k], 0) });
+    result: entries.reduce((s, e) => s + entryAmounts(e)[k], 0) });
+  const colSum = (col, k) => ({ formula: `SUM(${col}2:${col}${Math.max(last, 2)})`, result: entries.reduce((s, e) => s + e[k], 0) });
   const totalRow = ws.addRow({ item_name: 'GRAND TOTAL', gst: taxSum('M', 'gst'), qst: taxSum('N', 'qst'),
+    discount: colSum('R', 'discount'), tax_saved: colSum('S', 'tax_saved'),
     total: { formula: `SUM(H2:H${Math.max(last, 2)})`, result: entries.reduce((s, e) => s + e.total, 0) } });
   totalRow.font = { bold: true };
   totalRow.fill = TOTAL_FILL;
@@ -72,8 +78,10 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
   ws.getColumn('total').numFmt = MONEY;
   ws.getColumn('gst').numFmt = MONEY;
   ws.getColumn('qst').numFmt = MONEY;
+  ws.getColumn('discount').numFmt = MONEY;
+  ws.getColumn('tax_saved').numFmt = MONEY;
   styleHeader(ws);
-  ws.autoFilter = { from: 'A1', to: `Q${Math.max(last, 1)}` };
+  ws.autoFilter = { from: 'A1', to: `S${Math.max(last, 1)}` };
 
   // ---- Sheet 2: Summary by category (SUMIF against Entries) ----
   const sum = wb.addWorksheet('By Category');
@@ -292,7 +300,10 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
   const gap = su.addRow({ k: 'Gap: budget - all expenses', v: { formula: 'B11-B4' } });                  // B14
   gap.font = { bold: true }; gap.fill = TOTAL_FILL;
   su.addRow({ k: 'Yearly budget left after these expenses', v: { formula: 'B10-B4' } });                  // B15
-  [3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15].forEach((r) => (su.getRow(r).getCell(2).numFmt = MONEY));
+  su.addRow({});
+  su.addRow({ k: 'Discounts (already taken off)', v: { formula: `Entries!R${last + 1}` } });             // B17
+  su.addRow({ k: 'Tax waived (already taken off)', v: { formula: `Entries!S${last + 1}` } });            // B18
+  [3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 15, 17, 18].forEach((r) => (su.getRow(r).getCell(2).numFmt = MONEY));
   su.getRow(7).getCell(2).numFmt = '0%';
   su.addConditionalFormatting({ ref: 'B14:B15',
     rules: [{ type: 'cellIs', operator: 'lessThan', formulae: [0], style: { font: { color: { argb: 'FFDC3C3D' }, bold: true } } }] });
