@@ -292,6 +292,34 @@ await expectErr('a new cash account below zero', 'POST', '/accounts', { name: 'T
 bal = await balances();
 check('refused changes leave every balance as it was', bal[wallet.id] + bal[bank.id] + bal[card.id], -500);
 
+// ---- refund without a slip ----
+const toy = item('Toys'), toyBefore = (await must('GET', '/config')).items.find((x) => x.id === toy.id);
+const refund = (x = {}) => ({ return_date: '2035-01-10', category_id: toy.category_id, item_id: toy.id, amount: 50.25, account_id: bank.id, ...x });
+const bankBefore = (await balances())[bank.id];
+await must('POST', '/refunds', refund());
+check('refund without a slip: the account goes up', (await balances())[bank.id] - bankBefore, 50.25);
+const jan35 = (await must('GET', '/dashboard?year=2035&month=1')).totals;
+check('refund without a slip: spending goes down', jan35.spent, -50.25);
+check('refund without a slip: not income', jan35.income, 0);
+const toyAfter = (await must('GET', '/config')).items.find((x) => x.id === toy.id);
+check('refund without a slip: usual price and tax stay', JSON.stringify(toyAfter) === JSON.stringify(toyBefore) ? 1 : 0, 1);
+const st = (await must('GET', `/accounts/${bank.id}/statement?from=2035-01-01&to=2035-01-31`)).rows;
+check('refund without a slip: shown as a refund on the statement', st.length === 1 && st[0].kind === 'refund' ? 1 : 0, 1);
+const [noSlip] = await must('GET', '/entries?from=2035-01-10&to=2035-01-10');
+check('editing it keeps the amount', (await must('PUT', `/entries/${noSlip.id}`, { note: 'x', unit_price: 9, entry_date: '2035-01-11' })).total, -50.25);
+await expectErr('returning a refund without a slip', 'POST', '/returns', { ...give(noSlip, 1, '2035-02-01'), account_id: bank.id });
+const itemsNow = await itemCount();
+await expectErr('a refund of 0', 'POST', '/refunds', refund({ amount: 0, item_id: 'other', new_item_name: 'Test Refund Item' }));
+await expectErr('a negative refund', 'POST', '/refunds', refund({ amount: -5 }));
+await expectErr('a refund without an item', 'POST', '/refunds', refund({ item_id: '' }));
+await expectErr('a refund without an account', 'POST', '/refunds', refund({ account_id: '', item_id: 'other', new_item_name: 'Test Refund Item' }));
+check('a refused refund adds no new item', await itemCount(), itemsNow);
+await must('POST', '/refunds', refund({ return_date: '2030-12-31', item_id: 'other', new_item_name: 'Test Refund Item' }));
+check('a refund can add a new item', await itemCount(), itemsNow + 1);
+check('a refund before the start date does not change the balance', (await balances())[bank.id] - bankBefore, 50.25);
+await must('DELETE', `/entries/${noSlip.id}`);
+check('deleting the refund takes the money off again', (await balances())[bank.id], bankBefore);
+
 console.log(JSON.stringify({ expected: { feb, mar, yearly, outsideFeb } }));
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');
 process.exit(fails ? 1 : 0);

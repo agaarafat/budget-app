@@ -71,7 +71,7 @@ export default function History({ config }) {
     const slip = rows.filter((r) => r.slip_id === editing.slip_id && !r.return_of).map((r) => (r.id === editing.id ? editing : r));
     return entryAmounts(roundBill(slip, locked).find((r) => r.id === editing.id)).total;
   };
-  const tag = (r) => (r.return_of ? <span className="outside-tag" title={`Bought ${r.purchase_date}`}>return</span>
+  const tag = (r) => (r.return_of ? <span className="outside-tag" title={r.purchase_date ? `Bought ${r.purchase_date}` : 'Refund without a slip'}>return</span>
     : r.returned_qty > 0 && <span className="outside-tag">{r.returned_qty >= r.quantity ? 'returned' : `${r.returned_qty} returned`}</span>);
 
   // One entry row, used by the full list and inside an expanded slip.

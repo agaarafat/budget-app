@@ -242,7 +242,8 @@ for (const col of ['gst_round', 'qst_round']) {
   }
 }
 
-// A return is an entry with a negative quantity and total; return_of is the id of the purchase.
+// A return is an entry with a negative quantity and total; return_of is the id of the purchase,
+// or -1 for a refund without a slip, whose purchase is not in the app.
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'return_of')) {
   budgetDb.exec('ALTER TABLE entries ADD COLUMN return_of INTEGER');
 }

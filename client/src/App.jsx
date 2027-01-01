@@ -88,7 +88,7 @@ function Budget({ session, onSession, onLogout }) {
         {/* Kept mounted (just hidden) so rows you have typed but not saved are not lost when you switch tabs. */}
         <div hidden={tab !== 'entry'}>
           <EntryForm config={config} reloadConfig={reload} prefill={prefill} onPrefillUsed={() => setPrefill(null)} />
-          <Returns active={tab === 'entry'} config={config} />
+          <Returns active={tab === 'entry'} config={config} reloadConfig={reload} />
         </div>
         <div hidden={tab !== 'income'}><Income active={tab === 'income'} config={config} /></div>
         {tab === 'accounts' && <Accounts config={config} reloadConfig={reload} />}
