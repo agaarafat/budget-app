@@ -3,6 +3,8 @@ import { api, money } from './api.js';
 
 let seq = 0;
 const blankNew = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', frequency: 'monthly' });
+// Items bought now and then ('other' in the item list) have no frequency in the budget.
+const budgetFrequency = (item) => (item?.frequency === 'other' ? '' : item?.frequency || 'monthly');
 // Same rule as the server: amount = qty × price (to the cent); yearly = amount × 12 for monthly items;
 // monthly = yearly ÷ 12. No frequency counts once in the year.
 const amounts = (r) => {
@@ -48,7 +50,7 @@ export default function Budgets({ config, reloadConfig }) {
     if (value === 'other') return upd(r.key, { item_id: 'other' });
     const it = config.items.find((i) => String(i.id) === value);
     upd(r.key, { item_id: value, unit: it?.default_unit || '', quantity: it?.default_qty ?? 1,
-      unit_price: it?.default_price ?? '', frequency: it?.frequency === 'yearly' ? 'yearly' : 'monthly' });
+      unit_price: it?.default_price ?? '', frequency: budgetFrequency(it) });
   };
   const saveNew = () => run(async () => {
     const rows = newRows.filter((r) => r.item_id);
@@ -195,7 +197,7 @@ function Picker({ config, inPlan, onAdd }) {
         <span className="muted small">Items get their usual quantity and price. You can change them after adding.</span>
         <button className="primary" disabled={!chosen.length} onClick={() => onAdd(chosen.map((i) => ({
           item_id: i.id, quantity: i.default_qty ?? 1, unit: i.default_unit || '', unit_price: i.default_price ?? 0,
-          frequency: i.frequency === 'yearly' ? 'yearly' : 'monthly' })))}>
+          frequency: budgetFrequency(i) })))}>
           Add {chosen.length || ''} selected item{chosen.length === 1 ? '' : 's'}
         </button>
       </div>

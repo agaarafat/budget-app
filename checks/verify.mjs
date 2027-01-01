@@ -117,7 +117,7 @@ const fishOnly = await must('GET', '/entries?from=2028-01-01&to=2028-01-31&categ
 check('filtered slip still reports its full size', fishOnly[0].slip_items, 3);
 
 // ---- GST/QST: 5% + 9.975%, each rounded to the cent ----
-const taxRow = (q, p, taxable) => ({ category_id: item('Toys').category_id, item_id: item('Toys').id, quantity: q, unit: 'year', unit_price: p, taxable });
+const taxRow = (q, p, taxable) => ({ category_id: item('Toys').category_id, item_id: item('Toys').id, quantity: q, unit: item('Toys').default_unit, unit_price: p, taxable });
 await must('POST', '/entries', { entry_date: '2029-01-05', period: 'monthly', rows: [taxRow(10, 100, true), taxRow(10, 100, false), taxRow(1, 20, true), taxRow(3, 0.1, true)] });
 const taxed = await must('GET', '/entries?from=2029-01-01&to=2029-01-31');
 check('10 x 100 with GST/QST', taxed[0].total, 1149.75);
