@@ -60,6 +60,29 @@ export const MIGRATIONS = [
       ['Event Tickets (concerts, sports, shows)', 'each', 1, null, 'yearly'],
     ]},
   ]},
+  { key: '2027-01-household-items', categories: [
+    { name: 'Household Items', after: 'Cleaning & Paper', items: [
+      ['Floor Mats', 'piece', 1, null, 'other'],
+      ['Carpets & Rugs', 'piece', 1, null, 'other'],
+      ['Pillows', 'piece', 1, null, 'other'],
+      ['Blankets & Comforters', 'piece', 1, null, 'other'],
+      ['Bed Sheets & Pillowcases', 'piece', 1, null, 'other'],
+      ['Mattresses & Mattress Covers', 'piece', 1, null, 'other'],
+      ['Towels', 'piece', 1, null, 'other'],
+      ['Curtains & Blinds', 'piece', 1, null, 'other'],
+      ['Bathroom Accessories', 'piece', 1, null, 'other'],
+      ['Cookware (pots, pans)', 'piece', 1, null, 'other'],
+      ['Dishes, Glasses & Cutlery', 'piece', 1, null, 'other'],
+      ['Kitchen Tools & Food Containers', 'piece', 1, null, 'other'],
+      ['Small Appliances', 'piece', 1, null, 'other'],
+      ['Furniture', 'piece', 1, null, 'other'],
+      ['Storage & Organizers', 'piece', 1, null, 'other'],
+      ['Lamps & Light Bulbs', 'piece', 1, null, 'other'],
+      ['Home Decor', 'piece', 1, null, 'other'],
+      ['Batteries & Extension Cords', 'piece', 1, null, 'other'],
+      ['Tools & Hardware', 'piece', 1, null, 'other'],
+    ]},
+  ]},
 ];
 
 export const SEED = [
