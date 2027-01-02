@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { GST_RATE, QST_RATE, entryAmounts, taxCode } from '../shared/tax.js';
+import { QUEBEC, entryAmounts, fitTax, taxesOf, taxTitle } from '../shared/tax.js';
 
 const MONEY = '"$"#,##0.00';
 const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } };
@@ -24,13 +24,18 @@ function monthsBetween(from, to, entries) {
   return Math.max(1, set.size);
 }
 
-export function buildWorkbook({ entries, cats, items, filters, income = [], contributions = [], budgets = [], budgetItems = [], goals = [], accounts = [], transfers = [] }) {
+export function buildWorkbook({ entries, cats, items, filters, income = [], contributions = [], budgets = [], budgetItems = [], goals = [], accounts = [], transfers = [], taxes = QUEBEC }) {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Household Budget';
   wb.created = new Date();
   wb.calcProperties.fullCalcOnLoad = true; // Excel recalculates every formula on open
 
   // ---- Sheet 1: Entries (Total is a live formula) ----
+  // Entries can have different taxes when the province was changed, so the headers name them all.
+  const used = entries.filter((e) => e.taxable).map(taxesOf);
+  const unique = (list) => [...new Set(list)].join(' / ');
+  const taxHead = { both: unique((used.length ? used : [taxes]).map(taxTitle)), first: unique((used.length ? used : [taxes]).map((t) => t.gst_name)),
+    second: unique((used.length ? used : [taxes]).filter((t) => t.qst_rate).map((t) => t.qst_name)) || 'Second tax' };
   const ws = wb.addWorksheet('Entries');
   ws.columns = [
     { header: 'Date', key: 'entry_date', width: 12 },
@@ -44,9 +49,9 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
     { header: 'Note', key: 'note', width: 30 },
     { header: 'In budget', key: 'in_budget', width: 11 },
     { header: 'Current category', key: 'current_category', width: 24 }, // after renames; the summaries group by this
-    { header: 'GST/QST applied', key: 'taxed', width: 17 },
-    { header: 'GST', key: 'gst', width: 11 },
-    { header: 'QST', key: 'qst', width: 11 },
+    { header: `${taxHead.both} applied`, key: 'taxed', width: 17 },
+    { header: taxHead.first, key: 'gst', width: 11 },
+    { header: taxHead.second, key: 'qst', width: 11 },
     { header: 'Type', key: 'type', width: 10 },
     { header: 'Purchase date (returns)', key: 'purchase_date', width: 23 },
     { header: 'Account', key: 'account_name', width: 20 },
@@ -55,14 +60,15 @@ export function buildWorkbook({ entries, cats, items, filters, income = [], cont
   ];
   entries.forEach((e, i) => {
     const r = i + 2;
-    const a = entryAmounts(e);
+    const a = entryAmounts(e), t = taxesOf(e);
+    const only = [`${t.gst_name} only`, `${t.qst_name} only`];
     const tax = (rate, only) => `IF(OR(L${r}="Yes",L${r}="${only}"),ROUND((ROUND(E${r}*G${r},2)-R${r})*${rate},2),0)`;
     // Tax waived by hand, and the cent that makes a bill add up, cannot be worked out from the other
     // columns, so those amounts are plain.
     const cell = (formula, result, round) => (e.tax_waived || round ? result : { formula, result });
-    ws.addRow({ ...e, type: e.return_of ? 'Return' : 'Purchase', taxed: ['No', 'Yes', 'GST only', 'QST only'][taxCode(e.taxable)],
-      gst: cell(tax(GST_RATE, 'GST only'), a.gst, e.gst_round),
-      qst: cell(tax(QST_RATE, 'QST only'), a.qst, e.qst_round),
+    ws.addRow({ ...e, type: e.return_of ? 'Return' : 'Purchase', taxed: ['No', 'Yes', ...only][fitTax(e.taxable, t)],
+      gst: cell(tax(t.gst_rate, only[0]), a.gst, e.gst_round),
+      qst: cell(tax(t.qst_rate, only[1]), a.qst, e.qst_round),
       // The last return of a purchase can differ by a cent to match what was paid; keep it as saved.
       total: Math.abs(a.total - e.total) < 0.005 ? { formula: `ROUND(E${r}*G${r},2)-R${r}+M${r}+N${r}`, result: e.total } : e.total });
   });

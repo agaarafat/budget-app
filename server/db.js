@@ -1,11 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'; // built into Node 22.13+ — no native build needed
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { SEED, UNITS, MIGRATIONS } from './seed.js';
+import { SEED, UNITS, MIGRATIONS, INCOME_SOURCES } from './seed.js';
+import * as general from './seed-general.js';
+import { DATA_DIR } from './paths.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DATA_DIR = path.resolve(__dirname, '..', 'data');
+export { DATA_DIR };
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ---------- config.db : categories, items, units ----------
@@ -46,6 +46,10 @@ configDb.exec(`
   );
 `);
 
+// The installed Windows version starts with a more general list (see installer/).
+const starter = process.env.HB_STARTER === 'general' ? general : { SEED, UNITS, INCOME_SOURCES };
+configDb.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, applied_at TEXT)');
+
 // Seed only when empty, so your own edits are never overwritten.
 if (configDb.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
   const insCat = configDb.prepare('INSERT INTO categories (name, sort_order) VALUES (?, ?)');
@@ -53,13 +57,15 @@ if (configDb.prepare('SELECT COUNT(*) AS n FROM categories').get().n === 0) {
     (category_id, name, default_unit, default_qty, default_price, frequency) VALUES (?, ?, ?, ?, ?, ?)`);
   const insUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
   configDb.transaction(() => {
-    SEED.forEach((cat, i) => {
+    starter.SEED.forEach((cat, i) => {
       const { lastInsertRowid } = insCat.run(cat.name, (i + 1) * 10);
       for (const [name, unit, qty, price, freq] of cat.items) {
         insItem.run(lastInsertRowid, name, unit, qty, price, freq);
       }
     });
-    UNITS.forEach((u) => insUnit.run(u));
+    starter.UNITS.forEach((u) => insUnit.run(u));
+    // The general list already has what these one-time additions would add.
+    for (const key of starter.INCLUDES ?? []) configDb.prepare("INSERT OR IGNORE INTO meta (key, applied_at) VALUES (?, datetime('now','localtime'))").run(key);
   })();
 }
 
@@ -120,11 +126,10 @@ if (!configDb.prepare("SELECT sql FROM sqlite_master WHERE name = 'budget_items'
 }
 if (configDb.prepare('SELECT COUNT(*) AS n FROM income_sources').get().n === 0) {
   const ins = configDb.prepare('INSERT INTO income_sources (name) VALUES (?)');
-  ['Salary', 'Uber', 'Rental income', 'Child benefit', 'Other'].forEach((s) => ins.run(s));
+  starter.INCOME_SOURCES.forEach((s) => ins.run(s));
 }
 
 // One-time additions (see MIGRATIONS in seed.js). Never overwrites or re-adds what you changed.
-configDb.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, applied_at TEXT)');
 for (const m of MIGRATIONS) {
   if (configDb.prepare('SELECT 1 FROM meta WHERE key = ?').get(m.key)) continue;
   configDb.transaction(() => {
@@ -221,7 +226,7 @@ for (const table of ['entries', 'income']) {
   budgetDb.exec(`CREATE INDEX IF NOT EXISTS ix_${table}_account ON ${table}(account_id)`);
 }
 
-// Above 0 = GST/QST applies. The entry's total includes the tax; unit_price stays before tax.
+// Above 0 = tax applies. The entry's total includes the tax; unit_price stays before tax.
 if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === 'taxable')) {
   budgetDb.exec('ALTER TABLE entries ADD COLUMN taxable INTEGER NOT NULL DEFAULT 0');
 }
@@ -232,6 +237,14 @@ if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name ===
 for (const col of ['discount', 'tax_waived', 'tax_saved']) {
   if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === col)) {
     budgetDb.exec(`ALTER TABLE entries ADD COLUMN ${col} REAL NOT NULL DEFAULT 0`);
+  }
+}
+
+// The names and rates of the taxes when the entry was saved, so changing the setting later does not
+// change past entries. Entries from before the setting existed were all in Quebec.
+for (const col of ["gst_name TEXT NOT NULL DEFAULT 'GST'", 'gst_rate REAL NOT NULL DEFAULT 0.05', "qst_name TEXT NOT NULL DEFAULT 'QST'", 'qst_rate REAL NOT NULL DEFAULT 0.09975']) {
+  if (!budgetDb.prepare('PRAGMA table_info(entries)').all().some((c) => c.name === col.split(' ')[0])) {
+    budgetDb.exec(`ALTER TABLE entries ADD COLUMN ${col}`);
   }
 }
 

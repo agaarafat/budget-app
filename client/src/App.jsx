@@ -73,7 +73,7 @@ function Budget({ session, onSession, onLogout }) {
   return (
     <div className="app">
       <header>
-        <h1>Household Budget <span className="ver">v2.0</span></h1>
+        <h1>Household Budget <span className="ver">v2.1</span></h1>
         <nav>
           {TABS.map(([k, label]) => (
             <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
@@ -97,7 +97,7 @@ function Budget({ session, onSession, onLogout }) {
         {tab === 'shopping' && <Shopping config={config} sendToEntry={sendToEntry} />}
         {tab === 'history' && <History config={config} />}
         {tab === 'settings' && <Settings config={config} reload={reload} />}
-        {tab === 'app-settings' && <AppSettings onSession={onSession} />}
+        {tab === 'app-settings' && <AppSettings onSession={onSession} reloadConfig={reload} />}
       </main>
     </div>
   );

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, money, today, round2 } from './api.js';
 import AccountSelect, { accountLabel } from './AccountSelect.jsx';
-import { entryAmounts, spreadBill, TAX_CHOICES } from '../../shared/tax.js';
+import { entryAmounts, spreadBill, taxChoices, taxTitle, fitTax, percent, QUEBEC } from '../../shared/tax.js';
 let seq = 0;
 const blankRow = () => ({ key: ++seq, category_id: '', item_id: '', new_item_name: '', quantity: 1, unit: '', unit_price: '', taxable: 0, discount: '', note: '' });
 
@@ -9,7 +9,10 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
   const [date, setDate] = useState(today());
   const [period, setPeriod] = useState('monthly');
   const [account, setAccount] = useState(''); // chosen for every slip, never filled in, so it is not missed
-  const [rows, setRows] = useState([blankRow()]);
+  const [typed, setRows] = useState([blankRow()]);
+  // The rows with today's tax setting, also when it is changed while rows are being typed.
+  const taxes = config.taxes ?? QUEBEC;
+  const rows = typed.map((r) => ({ ...r, ...taxes, taxable: fitTax(r.taxable, taxes) }));
   const [bill, setBill] = useState({ discount: '', waived: '' }); // for the whole bill, split over the rows
   const [msg, setMsg] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -132,7 +135,7 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
             <tr>
               <th>#</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
               <th className="num">Price / unit</th><th className="num" title="Amount taken off this row, before tax">Discount</th>
-              <th title="GST 5% + QST 9.975%, added to the total">GST/QST</th><th className="num">Total</th><th>Note</th><th />
+              <th title={`${taxes.gst_name} ${percent(taxes.gst_rate)}${taxes.qst_rate ? ` + ${taxes.qst_name} ${percent(taxes.qst_rate)}` : ''}, added to the total`}>{taxTitle(taxes)}</th><th className="num">Total</th><th>Note</th><th />
             </tr>
           </thead>
           <tbody>
@@ -178,7 +181,7 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
                   aria-label={`Discount on row ${i + 1}`} onChange={(e) => update(r.key, { discount: e.target.value })} /></td>
                 <td className="tax">
                   <select value={r.taxable} aria-label={`Tax charged on row ${i + 1}`} onChange={(e) => update(r.key, { taxable: Number(e.target.value) })}>
-                    {TAX_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}
+                    {taxChoices(taxes).map(([v, name]) => <option key={v} value={v}>{name}</option>)}
                   </select>
                   {r.taxable > 0 && <div className="muted">+{money(entryAmounts(r).tax)}{r.taxable > 1 && ` · ${money(entryAmounts(r).tax_saved)} waived`}</div>}
                 </td>
@@ -206,7 +209,8 @@ export default function EntryForm({ config, reloadConfig, prefill, onPrefillUsed
       </div>
       {(sum('tax') > 0 || sum('discount') > 0 || sum('tax_saved') > 0) && (
         <div className="muted bill-sum">
-          Before tax {money(sum('subtotal'))} · GST (5%) {money(sum('gst'))} · QST (9.975%) {money(sum('qst'))}
+          Before tax {money(sum('subtotal'))} · {taxes.gst_name} ({percent(taxes.gst_rate)}) {money(sum('gst'))}
+          {taxes.qst_rate > 0 && <> · {taxes.qst_name} ({percent(taxes.qst_rate)}) {money(sum('qst'))}</>}
           {sum('discount') > 0 && <> · Discounts {money(sum('discount'))}</>}
           {sum('tax_saved') > 0 && <> · Tax waived {money(sum('tax_saved'))}</>}
         </div>

@@ -8,6 +8,8 @@ export const UNITS = [
   'box', 'roll', 'bag', 'each', 'month', 'year', 'can', 'jar',
 ];
 
+export const INCOME_SOURCES = ['Salary', 'Uber', 'Rental income', 'Child benefit', 'Other'];
+
 // One-time additions, for new and existing installs. Each block runs once (recorded in the config.db
 // `meta` table), so anything you rename or remove in the app is never added back.
 // Example: { key: '2027-xx-name', units: [], renames: [{ category, from, to }], categories: [{ name, after, items: [...] }] }

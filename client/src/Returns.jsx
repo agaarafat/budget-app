@@ -86,7 +86,7 @@ export default function Returns({ active, config, reloadConfig }) {
           <div className="table-wrap">
             <table>
               <thead><tr><th>Item</th><th className="num">Bought</th><th className="num">Can return</th><th>Unit</th>
-                <th className="num">Price / unit</th><th className="num">Discount</th><th>GST/QST</th><th className="num">Return qty</th><th /><th className="num">Refund</th></tr></thead>
+                <th className="num">Price / unit</th><th className="num">Discount</th><th>Tax</th><th className="num">Return qty</th><th /><th className="num">Refund</th></tr></thead>
               <tbody>
                 {slip.list.map((e) => {
                   const left = qtyLeft(e);
@@ -95,7 +95,7 @@ export default function Returns({ active, config, reloadConfig }) {
                       <td>{e.item_name}<span className="muted small"> · {e.category_name}</span></td>
                       <td className="num">{e.quantity}</td><td className="num">{left}</td><td>{e.unit}</td>
                       <td className="num">{money(e.unit_price)}</td><td className="num">{e.discount ? money(e.discount) : <span className="muted">–</span>}</td>
-                      <td>{e.taxable ? taxLabel(e.taxable) : <span className="muted">–</span>}</td>
+                      <td>{e.taxable ? taxLabel(e) : <span className="muted">–</span>}</td>
                       <td className="num"><input className="num" type="number" min="0" max={left} step="any" placeholder="0" disabled={!left}
                         aria-label={`Quantity of ${e.item_name} to return`} value={qty[e.id] ?? ''}
                         onChange={(ev) => setQty({ ...qty, [e.id]: ev.target.value })} /></td>

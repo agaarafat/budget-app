@@ -16,6 +16,7 @@ export const api = {
   logout: () => req('POST', '/api/logout'),
   settings: () => req('GET', '/api/settings'),
   saveProfile: (p) => req('PUT', '/api/settings/profile', p),
+  saveTaxes: (t) => req('PUT', '/api/settings/tax', t),
   saveLogin: (l) => req('PUT', '/api/settings/login', l),
   backup: () => req('GET', '/api/backup'),
   saveBackup: (b) => req('PUT', '/api/backup', b),

@@ -1,7 +1,7 @@
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, money } from './api.js';
 import AccountSelect from './AccountSelect.jsx';
-import { entryAmounts, roundBill, TAX_CHOICES, taxLabel } from '../../shared/tax.js';
+import { entryAmounts, roundBill, taxChoices, taxesOf, taxLabel } from '../../shared/tax.js';
 
 const now = new Date();
 const ym = (d) => d.toLocaleDateString('en-CA').slice(0, 7);
@@ -87,7 +87,7 @@ export default function History({ config }) {
       <td><input className="num" type="number" min="0" step="0.01" disabled={locked(r)} aria-label="Discount" value={editing.discount} onChange={(e) => setEditing({ ...editing, discount: e.target.value })} /></td>
       <td className="tax"><select disabled={locked(r)} aria-label="Tax charged" value={editing.taxable}
         onChange={(e) => setEditing({ ...editing, taxable: Number(e.target.value) })}>
-        {TAX_CHOICES.map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select>
+        {taxChoices(taxesOf(r)).map(([v, name]) => <option key={v} value={v}>{name}</option>)}</select>
         {editing.taxable > 0 && <label className="muted">Other tax waived <input className="num" type="number" min="0" step="0.01" disabled={locked(r)}
           value={editing.tax_waived} onChange={(e) => setEditing({ ...editing, tax_waived: e.target.value })} /></label>}</td>
       <td className="num">{money(locked(r) ? r.total : editTotal())}</td>
@@ -103,7 +103,7 @@ export default function History({ config }) {
       <td className="num">{r.quantity}</td><td>{r.unit}</td>
       <td className="num">{money(r.unit_price)}</td>
       <td className="num">{r.discount ? money(r.discount) : <span className="muted">–</span>}</td>
-      <td className="num" title={taxLabel(r.taxable)}>{r.taxable ? money(entryAmounts(r).tax) : <span className="muted">–</span>}
+      <td className="num" title={taxLabel(r)}>{r.taxable ? money(entryAmounts(r).tax) : <span className="muted">–</span>}
         {r.tax_saved !== 0 && <div className="muted small nowrap">{money(r.tax_saved)} waived</div>}</td>
       <td className="num total">{money(r.total)}</td>
       <td>{r.account_name}</td><td className="muted">{r.note}</td>
@@ -157,7 +157,7 @@ export default function History({ config }) {
         <table>
           <thead>
             <tr><th>Date</th><th>Period</th><th>Category</th><th>Item</th><th className="num">Qty</th><th>Unit</th>
-              <th className="num">Price / unit</th><th className="num">Discount</th><th className="num">GST/QST</th><th className="num">Total</th><th>Account</th><th>Note</th><th /></tr>
+              <th className="num">Price / unit</th><th className="num">Discount</th><th className="num">Tax</th><th className="num">Total</th><th>Account</th><th>Note</th><th /></tr>
           </thead>
           <tbody>
             {rows.length === 0 && <tr><td colSpan={13} className="muted center">No entries for this filter.</td></tr>}
