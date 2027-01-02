@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { configDb, budgetDb } from './db.js';
 import { buildWorkbook } from './export.js';
 import { registerAccounts, requireFunds, keepFunded, requireAccount, changeAccount, activeAccounts, accountNames, accountsWithBalance, listTransfers } from './accounts.js';
-import { entryAmounts, qtyLeft, returnAmounts, roundBill, taxCode } from '../shared/tax.js';
-import { registerLogin } from './settings.js';
-import { registerBackup, backupError } from './backup.js';
+import { entryAmounts, qtyLeft, returnAmounts, roundBill, fitTax, taxesOf } from '../shared/tax.js';
+import { registerLogin, getTaxes } from './settings.js';
+import { registerBackup, backupError, backUpOnClose } from './backup.js';
 import { registerFinance, budgetRows, budgetItems, budgetItemIds, goalsWithProgress } from './finance.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -35,6 +35,7 @@ app.get('/api/config', wrap((req, res) => {
     budget_item_ids: [...budgetItemIds()],
     accounts: activeAccounts().map(({ id, name, type, start_date }) => ({ id, name, type, start_date })),
     backup_error: backupError(),
+    taxes: getTaxes(),
   });
 }));
 
@@ -154,15 +155,15 @@ export function listEntries(q = {}) {
 
 app.get('/api/entries', wrap((req, res) => res.json(listEntries(req.query))));
 
-// Checks the discount and waived tax of a purchase and returns them ready for roundBill.
-function checkPurchase(e, label = '') {
-  const taxable = taxCode(e.taxable);
+// Checks the discount and waived tax of a purchase and returns them, with its taxes, ready for roundBill.
+function checkPurchase(e, taxes, label = '') {
+  const taxable = fitTax(e.taxable, taxes);
   const amount = (v, name) => {
     const n = Number(v || 0);
     if (!(n >= 0)) throw bad(`${label}${name} must be 0 or more.`);
     return round2(n);
   };
-  const next = { ...e, taxable, discount: amount(e.discount, 'The discount'), tax_waived: taxable ? amount(e.tax_waived, 'The tax waived') : 0 };
+  const next = { ...e, ...taxes, taxable, discount: amount(e.discount, 'The discount'), tax_waived: taxable ? amount(e.tax_waived, 'The tax waived') : 0 };
   const { gross } = entryAmounts({ ...next, discount: 0 });
   if (next.discount > gross) throw bad(`${label}The discount cannot be more than the price ($${gross.toFixed(2)}).`);
   return next;
@@ -189,14 +190,15 @@ app.post('/api/entries', wrap((req, res) => {
   const { entry_date, period = 'monthly', rows } = req.body;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(entry_date || '')) throw bad('A valid date is required.');
   if (!Array.isArray(rows) || rows.length === 0) throw bad('Add at least one row.');
+  const taxes = taxesOf(getTaxes());
   const account = requireAccount(req.body.account_id); // one account pays the whole slip
 
   const getCat = configDb.prepare('SELECT * FROM categories WHERE id = ?');
   const getItem = configDb.prepare('SELECT * FROM items WHERE id = ?');
   const addUnit = configDb.prepare('INSERT OR IGNORE INTO units (name) VALUES (?)');
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, discount, tax_waived, tax_saved, gst_round, qst_round, total, note, account_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, discount, tax_waived, tax_saved, gst_round, qst_round, total, note, account_id, gst_name, gst_rate, qst_name, qst_rate)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
 
   // Validate + resolve everything before writing anything.
   const prepared = rows.map((r, i) => {
@@ -214,7 +216,7 @@ app.post('/api/entries', wrap((req, res) => {
     const label = `Row ${i + 1} (${item.name})`;
     if (!(qty > 0)) throw bad(`${label}: quantity must be more than 0.`);
     if (!(price > 0)) throw bad(`${label}: enter the price you paid.`);
-    return { r, cat, item, qty, price, label: `${label}: `, e: checkPurchase({ ...r, quantity: qty, unit_price: price }, `${label}: `) };
+    return { r, cat, item, qty, price, label: `${label}: `, e: checkPurchase({ ...r, quantity: qty, unit_price: price }, taxes, `${label}: `) };
   });
   // The tax is worked out on the whole bill, like the store does.
   roundBill(prepared.map((p) => p.e)).forEach((e, i) => {
@@ -259,7 +261,8 @@ app.post('/api/entries', wrap((req, res) => {
     for (const p of prepared) {
       const { lastInsertRowid } = ins.run(entry_date, period, p.cat.id, p.cat.name, p.item.id, p.item.name,
         p.qty, clean(p.r.unit) || null, round2(p.price), p.e.taxable, p.a.discount, p.a.tax_waived,
-        p.a.tax_saved, p.e.gst_round, p.e.qst_round, p.a.total, clean(p.r.note) || null, account);
+        p.a.tax_saved, p.e.gst_round, p.e.qst_round, p.a.total, clean(p.r.note) || null, account,
+        taxes.gst_name, taxes.gst_rate, taxes.qst_name, taxes.qst_rate);
       ids.push(lastInsertRowid);
     }
     // Everything saved together is one slip.
@@ -291,12 +294,13 @@ app.post('/api/returns', wrap((req, res) => {
   // Returning all of an item at once also gives back the cent that made its bill add up.
   const roundBack = (e, quantity) => (quantity >= e.quantity ? [-e.gst_round, -e.qst_round] : [0, 0]);
   const ins = budgetDb.prepare(`INSERT INTO entries
-    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, discount, tax_waived, tax_saved, gst_round, qst_round, total, note, return_of, account_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (entry_date, period, category_id, category_name, item_id, item_name, quantity, unit, unit_price, taxable, discount, tax_waived, tax_saved, gst_round, qst_round, total, note, return_of, account_id, gst_name, gst_rate, qst_name, qst_rate)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   budgetDb.transaction(() => {
     const ids = prepared.map(({ e, quantity, back }) => ins.run(return_date, e.period, e.category_id, e.category_name,
       e.item_id, e.item_name, -quantity, e.unit, e.unit_price, e.taxable,
-      -back.discount, -back.tax_waived, -back.tax_saved, ...roundBack(e, quantity), -back.total, clean(note) || null, e.id, account).lastInsertRowid);
+      -back.discount, -back.tax_waived, -back.tax_saved, ...roundBack(e, quantity), -back.total, clean(note) || null, e.id, account,
+      e.gst_name, e.gst_rate, e.qst_name, e.qst_rate).lastInsertRowid);
     const setSlip = budgetDb.prepare('UPDATE entries SET slip_id = ? WHERE id = ?');
     ids.forEach((id) => setSlip.run(ids[0], id));
   })();
@@ -343,7 +347,7 @@ app.put('/api/entries/:id', wrap((req, res) => {
   const qty = Number(n.quantity), price = round2(n.unit_price);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(n.entry_date || '')) throw bad('A valid date is required.');
   if (!(qty > 0) || !(Number(n.unit_price) > 0)) throw bad('Quantity and price must be more than 0.');
-  const e = checkPurchase({ ...n, quantity: qty, unit_price: price, gst_round: cur.gst_round, qst_round: cur.qst_round });
+  const e = checkPurchase({ ...n, quantity: qty, unit_price: price, gst_round: cur.gst_round, qst_round: cur.qst_round }, taxesOf(cur));
   const changed = qty !== cur.quantity || price !== cur.unit_price || e.taxable !== cur.taxable || e.discount !== cur.discount || e.tax_waived !== cur.tax_waived;
   if (cur.returned_qty > 0) {
     if (changed) {
@@ -404,7 +408,7 @@ app.get('/api/export', async (req, res) => {
     const contributions = budgetDb.prepare(`SELECT * FROM contributions ${cw} ORDER BY contrib_date, id`).all(...ca);
     const wb = buildWorkbook({ entries, cats, items, filters: q, income, contributions,
       budgets: budgetRows(), budgetItems: budgetItems(), goals: goalsWithProgress(),
-      accounts: accountsWithBalance(true), transfers: listTransfers(q.from, q.to) });
+      accounts: accountsWithBalance(true), transfers: listTransfers(q.from, q.to), taxes: getTaxes() });
     const stamp = new Date().toLocaleDateString('en-CA'); // local date, not UTC
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="household-budget-${stamp}.xlsx"`);
@@ -424,7 +428,7 @@ if (fs.existsSync(dist)) {
 
 const PORT = process.env.PORT || 3001;
 const server = app.listen(PORT, '127.0.0.1', () => {
-  console.log(`Household Budget v2.0 running at http://localhost:${PORT}`);
+  console.log(`Household Budget v2.1 running at http://localhost:${PORT}`);
 });
 server.on('error', (e) => {
   if (e.code === 'EADDRINUSE') {
@@ -434,3 +438,13 @@ server.on('error', (e) => {
   }
   throw e;
 });
+
+// Started by the installed Windows app: stop when it closes, even if it was ended by force.
+if (process.env.HB_LAUNCHER) {
+  process.stdin.resume();
+  process.stdin.on('close', () => {
+    backUpOnClose();
+    for (const db of [configDb, budgetDb]) try { db.close(); } catch { /* already closed */ }
+    process.exit(0);
+  });
+}

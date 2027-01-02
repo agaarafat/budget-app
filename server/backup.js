@@ -29,6 +29,7 @@ function clouds() {
     { id: 'onedrive', name: 'OneDrive', path: find(env.OneDriveConsumer, env.OneDrive, path.join(home, 'OneDrive')) },
     { id: 'googledrive', name: 'Google Drive', path: find(...[...drives, home].flatMap((d) => [path.join(d, 'My Drive'), path.join(d, 'Mon Drive')])) },
     { id: 'dropbox', name: 'Dropbox', path: find(path.join(home, 'Dropbox')) },
+    { id: 'thispc', name: 'This PC (Documents folder)', path: find(path.join(home, 'Documents')) },
   ];
 }
 
@@ -181,6 +182,12 @@ function autoBackUp() {
   try { backUp(); } catch (e) { lastError = e.message; if (e.message !== hadError) console.error(`Automatic backup failed: ${e.message}`); }
 }
 
+// Saves the last changes when the installed app is closed.
+export function backUpOnClose() {
+  if (!conf().auto || changes() === savedChanges) return;
+  try { backUp(); } catch (e) { console.error(`Backup on closing failed: ${e.message}`); }
+}
+
 const status = () => {
   const { provider, folder, auto, last } = conf();
   return { provider, folder, auto, last: last && { at: last.at }, error: lastError, clouds: clouds(), subfolder: FOLDER, backups: listBackups() };
@@ -205,8 +212,10 @@ export function registerBackup(app, wrap) {
     }
     if (!folder && auto) throw bad('Choose where to save backups first.');
     // The app's own folder is a public code repository.
-    const rel = folder && path.relative(fs.realpathSync(APP_DIR), fs.realpathSync(folder));
-    if (folder && (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)))) throw bad('Choose a folder outside the app.');
+    for (const own of folder ? [APP_DIR, DATA_DIR] : []) {
+      const rel = path.relative(fs.realpathSync(own), fs.realpathSync(folder));
+      if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw bad('Choose a folder outside the app.');
+    }
     if (folder) {
       try { fs.mkdirSync(path.join(folder, FOLDER), { recursive: true }); fs.accessSync(path.join(folder, FOLDER), fs.constants.W_OK); }
       catch (e) { throw bad(`Backups cannot be saved there: ${e.message}`); }

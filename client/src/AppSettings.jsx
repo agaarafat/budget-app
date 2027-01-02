@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { TAX_REGIONS, regionTaxes, percent } from '../../shared/tax.js';
 
 const Message = ({ m }) => (m ? <div className={`banner ${m.error ? 'error' : 'ok'}`} role={m.error ? 'alert' : 'status'}>{m.error || m.ok}</div> : null);
 
@@ -14,7 +15,7 @@ function useAction() {
   return { m, busy, run };
 }
 
-export default function AppSettings({ onSession }) {
+export default function AppSettings({ onSession, reloadConfig }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => { api.settings().then(setSettings).catch((e) => setError(e.message)); }, []);
@@ -23,7 +24,8 @@ export default function AppSettings({ onSession }) {
   return (
     <div className="settings">
       <Profile initial={settings.profile} onSession={onSession} />
-      <LoginSettings initial={settings.login} onSession={onSession} />
+      <Taxes initial={settings.taxes} reloadConfig={reloadConfig} />
+      <LoginSettings initial={settings.login} installed={settings.installed} onSession={onSession} />
       <Backup />
     </div>
   );
@@ -46,7 +48,43 @@ function Profile({ initial, onSession }) {
   );
 }
 
-function LoginSettings({ initial, onSession }) {
+const taxText = (t) => `${t.gst_name} ${percent(t.gst_rate)}${t.qst_rate ? ` + ${t.qst_name} ${percent(t.qst_rate)}` : ''}`;
+
+function Taxes({ initial, reloadConfig }) {
+  const own = initial.region === 'custom';
+  const pct = (r) => (r ? String(Number((r * 100).toFixed(3))) : '');
+  const [f, setF] = useState({ region: initial.region, name1: own ? initial.gst_name : '', rate1: own ? pct(initial.gst_rate) : '',
+    name2: own ? initial.qst_name : '', rate2: own ? pct(initial.qst_rate) : '' });
+  const { m, busy, run } = useAction();
+  const set = (key) => (e) => setF({ ...f, [key]: e.target.value });
+  const submit = (e) => {
+    e.preventDefault();
+    run(async () => { const t = await api.saveTaxes(f); await reloadConfig(); return `Saved. New purchases use ${taxText(t)}.`; });
+  };
+  return (
+    <form className="card" onSubmit={submit}>
+      <h2>Sales tax</h2>
+      <p className="muted">Choose where you shop. Only new purchases use the change: what you already saved keeps the tax it was charged.</p>
+      <div className="fields">
+        <label>Province or territory
+          <select value={f.region} onChange={set('region')}>
+            {TAX_REGIONS.map(([id, name]) => <option key={id} value={id}>{name} ({taxText(regionTaxes(id))})</option>)}
+            <option value="custom">Other (enter the taxes)</option>
+          </select></label>
+        {f.region === 'custom' && <>
+          <label>First tax<input placeholder="Name, such as VAT" maxLength={12} value={f.name1} onChange={set('name1')} /></label>
+          <label>First tax rate (%)<input type="number" min="0" max="50" step="0.001" value={f.rate1} onChange={set('rate1')} /></label>
+          <label>Second tax (optional)<input maxLength={12} value={f.name2} onChange={set('name2')} /></label>
+          <label>Second tax rate (%)<input type="number" min="0" max="50" step="0.001" value={f.rate2} onChange={set('rate2')} /></label>
+        </>}
+      </div>
+      <Message m={m} />
+      <div className="actions"><button className="primary" disabled={busy}>Save sales tax</button></div>
+    </form>
+  );
+}
+
+function LoginSettings({ initial, installed, onSession }) {
   const [saved, setSaved] = useState(initial);
   const [f, setF] = useState({ username: initial.username, protected: initial.protected, current: '', next: '', repeat: '' });
   const { m, busy, run } = useAction();
@@ -77,7 +115,7 @@ function LoginSettings({ initial, onSession }) {
           <input type="password" autoComplete="new-password" value={f.next} onChange={set('next')} /></label>
         <label>Repeat {saved.has_password ? 'new ' : ''}password<input type="password" autoComplete="new-password" value={f.repeat} onChange={set('repeat')} /></label>
       </div>
-      <p className="muted small">This keeps others out of the app. It does not encrypt the data files on this PC or in your backups. If you forget the password, see the README.</p>
+      <p className="muted small">This keeps others out of the app. It does not encrypt the data files on this PC or in your backups. If you forget the password, {installed ? 'open “Reset Household Budget password” in the Windows Start menu' : 'see the README'}.</p>
       <Message m={m} />
       <div className="actions"><button className="primary" disabled={busy}>Save login</button></div>
     </form>

@@ -13,3 +13,8 @@ data/
 .env.*
 .claude/
 *.log
+
+# Windows installer: downloaded tools and the finished file
+installer/.cache/
+installer/.stage/
+installer/out/
