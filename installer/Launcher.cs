@@ -10,6 +10,8 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -39,7 +41,12 @@ static class Launcher
         {
             if (arg == "--quit") return CloseRunning(mutex, quit) ? 0 : 1;
             if (arg == "--reset-login") return ResetLogin(mutex, quit);
-            if (!Take(mutex, 0)) { open.Set(); return 0; } // already running: it opens the browser
+            if (!Take(mutex, 0)) // already running: it opens the browser
+            {
+                AllowSetForegroundWindow(-1); // the click was on this copy, so let the running one bring up a window
+                open.Set();
+                return 0;
+            }
             try
             {
                 quit.Reset(); open.Reset();
@@ -199,8 +206,49 @@ static class Launcher
     static void Browse()
     {
         try { Process.Start(url); }
-        catch (Exception) { MessageBox.Show("Open this address in your browser:\n\n" + url, Name); }
+        catch (Exception) { MessageBox.Show("Open this address in your browser:\n\n" + url, Name); return; }
+        var t = new Thread(BringToFront);
+        t.IsBackground = true;
+        t.Start();
     }
+
+    // A browser that is already open adds the page as a tab, but can leave its window minimized or behind
+    // others. Wait for the window showing the page and bring it up, in the size it had before.
+    static void BringToFront()
+    {
+        for (int i = 0; i < 50 && !closing; i++)
+        {
+            Thread.Sleep(200);
+            IntPtr found = IntPtr.Zero;
+            EnumWindows(delegate(IntPtr h, IntPtr x)
+            {
+                if (!IsWindowVisible(h)) return true;
+                var title = new StringBuilder(256); GetWindowText(h, title, title.Capacity);
+                if (!title.ToString().StartsWith(Name + " ")) return true; // the page title, then the browser's name
+                var kind = new StringBuilder(256); GetClassName(h, kind, kind.Capacity);
+                string k = kind.ToString();
+                if (k != "MozillaWindowClass" && !k.StartsWith("Chrome_WidgetWin")) return true; // Firefox; Chrome, Edge and others
+                found = h;
+                return false;
+            }, IntPtr.Zero);
+            if (found == IntPtr.Zero) continue;
+            // Only once, so a window the user minimizes right after is left alone.
+            if (IsIconic(found)) ShowWindowAsync(found, 9); // SW_RESTORE
+            for (int n = 0; n < 4 && GetForegroundWindow() != found; n++) { SetForegroundWindow(found); Thread.Sleep(100); }
+            return;
+        }
+    }
+
+    delegate bool WindowProc(IntPtr h, IntPtr x);
+    [DllImport("user32.dll")] static extern bool EnumWindows(WindowProc f, IntPtr x);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int how);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int process);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
 
     // Closing the input tells the server to save a last backup, close the databases and stop.
     static void Stop()
